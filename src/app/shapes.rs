@@ -1,10 +1,10 @@
 //! Drawing primitives for the wheel and its card.
 
-use super::theme::Palette;
+use super::theme::{Palette, Skin};
 use super::*;
 use egui::emath::GuiRounding;
 
-const SECTOR_GAP: f32 = 10.0;
+pub(super) const SECTOR_GAP: f32 = 10.0;
 const ARC_SAMPLE_LENGTH: f32 = 2.0;
 
 pub(super) fn arc_points(
@@ -28,9 +28,16 @@ pub(super) struct Sector {
 }
 
 impl Sector {
-    pub(super) fn new(center: Pos2, inner: f32, outer: f32, start: f32, end: f32) -> Self {
+    pub(super) fn new(
+        center: Pos2,
+        inner: f32,
+        outer: f32,
+        angles: std::ops::RangeInclusive<f32>,
+        gap: f32,
+    ) -> Self {
         // Intersect both circles with the same offset lines. Each neighbor owns half the gap.
-        let offset = |radius: f32| (SECTOR_GAP / (2.0 * radius)).asin();
+        let (start, end) = angles.into_inner();
+        let offset = |radius: f32| (gap / (2.0 * radius)).asin();
         let inside = offset(inner);
         let outside = offset(outer);
         let outer = arc_points(center, outer, start + outside..=end - outside);
@@ -70,21 +77,25 @@ impl Sector {
         painter.add(egui::Shape::closed_line(self.outline(), stroke));
     }
 
-    pub(super) fn glow(&self, painter: &egui::Painter, accent: Color32, opacity: f32) {
+    pub(super) fn glow(&self, painter: &egui::Painter, accent: Color32, opacity: f32, neon: bool) {
         let outline = self.outline();
         let mut path = egui::epaint::tessellator::Path::default();
         path.add_line_loop(&outline);
 
         // Feather the two halo strokes into their surroundings before painting the crisp edge.
         let mut halo = egui::Mesh::default();
-        for (width, alpha) in [(12.0_f32, 30), (6.0, 70)] {
+        let alphas = if neon { [55, 120] } else { [30, 70] };
+        for (width, alpha) in [12.0_f32, 6.0].into_iter().zip(alphas) {
             let color = accent.gamma_multiply_u8(alpha).gamma_multiply(opacity);
             path.stroke_closed(width / 2.0, &Stroke::new(width, color).into(), &mut halo);
         }
         painter.add(egui::Shape::mesh(halo));
         painter.add(egui::Shape::closed_line(
             outline,
-            Stroke::new(2.5_f32, accent.gamma_multiply(opacity)),
+            Stroke::new(
+                if neon { 2.0 } else { 2.5_f32 },
+                accent.gamma_multiply(opacity),
+            ),
         ));
     }
 }
@@ -97,6 +108,7 @@ pub(super) fn sector_label_width(
     outer: f32,
     mid: f32,
     step: f32,
+    gap: f32,
 ) -> f32 {
     let x_at = |radius: f32, y: f32| (radius.powi(2) - y.powi(2)).max(0.0).sqrt();
     let edge = x_at(outer, offset.y.abs() + half_height);
@@ -113,12 +125,47 @@ pub(super) fn sector_label_width(
             vec2(last.sin(), -last.cos()),
         ] {
             if normal.x.abs() > 0.001 {
-                let room = normal.dot(offset) - normal.y.abs() * half_height - SECTOR_GAP / 2.0;
+                let room = normal.dot(offset) - normal.y.abs() * half_height - gap / 2.0;
                 half_width = half_width.min(room / normal.x.abs());
             }
         }
     }
     2.0 * half_width
+}
+
+pub(super) fn paint_screw(painter: &egui::Painter, center: Pos2, radius: f32, colors: &Palette) {
+    painter.circle(
+        center,
+        radius,
+        colors.command_bg,
+        Stroke::new(0.8_f32, mix(colors.line, colors.dim, 0.35)),
+    );
+    let slot = vec2(1.0, 1.0) * (radius * 0.4);
+    painter.line_segment(
+        [center - slot, center + slot],
+        Stroke::new(0.9_f32, colors.dim),
+    );
+}
+
+pub(super) fn paint_corner_screws(
+    painter: &egui::Painter,
+    card: Rect,
+    colors: &Palette,
+    alpha: f32,
+) {
+    if matches!(colors.skin, Skin::Machined | Skin::Bolted) {
+        let mut painter = painter.clone();
+        painter.multiply_opacity(alpha);
+        let corners = card.shrink(9.5);
+        for center in [
+            corners.left_top(),
+            corners.right_top(),
+            corners.left_bottom(),
+            corners.right_bottom(),
+        ] {
+            paint_screw(&painter, center, 3.0, colors);
+        }
+    }
 }
 
 /// A soft drop shadow under a rounded card.
@@ -166,18 +213,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sector_sides_keep_a_ten_point_gap_at_both_radii() {
+    fn sector_sides_keep_the_skin_gap_at_both_radii() {
         let center = pos2(0.0, 0.0);
-        for n in 1..=PER_PAGE {
-            let step = TAU / n as f32;
-            let left = Sector::new(center, 78.0, 137.0, -step, 0.0);
-            let right = Sector::new(center, 78.0, 137.0, 0.0, step);
-            for (a, b) in [
-                (left.outer.last().unwrap(), &right.outer[0]),
-                (left.inner.last().unwrap(), &right.inner[0]),
-            ] {
-                assert!((a.x - b.x).abs() < 0.001);
-                assert!((b.y - a.y - 10.0).abs() < 0.001);
+        for gap in [0.0, 5.0, 6.0, SECTOR_GAP] {
+            for n in 1..=PER_PAGE {
+                let step = TAU / n as f32;
+                let left = Sector::new(center, 78.0, 137.0, -step..=0.0, gap);
+                let right = Sector::new(center, 78.0, 137.0, 0.0..=step, gap);
+                for (a, b) in [
+                    (left.outer.last().unwrap(), &right.outer[0]),
+                    (left.inner.last().unwrap(), &right.inner[0]),
+                ] {
+                    assert!((a.x - b.x).abs() < 0.001);
+                    assert!((b.y - a.y - gap).abs() < 0.001);
+                }
             }
         }
     }

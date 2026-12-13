@@ -752,6 +752,7 @@ impl App {
                 ui.disable();
             }
             let bounds = ui.max_rect();
+            super::shapes::paint_corner_screws(ui.painter(), frame.fill_rect(bounds), colors, 1.0);
             let top = Rect::from_min_size(bounds.min, vec2(bounds.width(), TOP_HEIGHT));
             self.top_bar(&mut pane(
                 ui,

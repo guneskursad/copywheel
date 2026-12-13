@@ -23,7 +23,6 @@ pub(super) enum Skin {
 }
 
 pub(super) struct Palette {
-    #[allow(dead_code)] // Used by the wheel skins.
     pub skin: Skin,
     pub dark_mode: bool,
     pub bg: Color32,
