@@ -139,7 +139,7 @@ The wheel reopens on the last used segment and page.
 | `⌘⌫` | `Ctrl+Backspace` | Delete the selected row |
 | `⌘Z` | `Ctrl+Z` | Undo the last delete |
 | `⌘J` | `Ctrl+J` | Next page on the main wheel |
-| `Esc` | `Esc` | Return from side list to wheel, go up one group level, or close |
+| `Esc` | `Esc` | Return from side list to wheel, go up one group level, or close. A fast run of `Esc` presses stops at the top level; press once more to close. |
 
 </details>
 
