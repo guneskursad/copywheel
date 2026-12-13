@@ -53,6 +53,7 @@ pub(super) struct Palette {
     pub sector_selected_opacity: f32,
     pub list_bg: Color32,
     pub list_line: Color32,
+    pub list_pith: Option<Color32>,
     pub row_bg: Color32,
     pub row_line: Color32,
     pub row_hover: Color32,
@@ -97,6 +98,7 @@ const LIGHT: Palette = Palette {
     sector_selected_opacity: 0.10,
     list_bg: hex(0xF3EFEA),
     list_line: hex(0xDED7D0),
+    list_pith: None,
     row_bg: hex(0xFFFFFF),
     row_line: hex(0xE2DBD3),
     row_hover: hex(0xFBF9F6),
@@ -138,6 +140,7 @@ const DARK: Palette = Palette {
     sector_selected_opacity: 0.14,
     list_bg: hex(0x1C1D21),
     list_line: hex(0x34363D),
+    list_pith: None,
     row_bg: hex(0x2B2D33),
     row_line: hex(0x3C3F47),
     row_hover: hex(0x32353C),
@@ -448,6 +451,8 @@ const PORCELAIN: Palette = {
     }
 };
 
+pub(super) const RIND: Color32 = hex(0x2E8B57);
+
 const WATERMELON: Palette = {
     let accent = hex(0xEE3F58);
     let on_accent = Color32::WHITE;
@@ -471,11 +476,12 @@ const WATERMELON: Palette = {
         wheel_disc: hex(0xF3FBEA),
         sector_selected_text: on_accent,
         sector_selected_opacity: 1.0,
-        list_bg: hex(0xFFF0F1),
-        list_line: line,
+        list_bg: hex(0xEEF7E6),
+        list_line: RIND,
+        list_pith: Some(hex(0xCFEBC0)),
         row_bg: Color32::WHITE,
-        row_line: line,
-        row_hover: hover,
+        row_line: hex(0xD5EBC8),
+        row_hover: hex(0xF6FBF2),
         command_bg: hex(0x2A1215),
         command_text: hex(0xFFF6F5),
         wheel_action_hover: accent,
@@ -484,6 +490,8 @@ const WATERMELON: Palette = {
         ..LIGHT
     }
 };
+
+pub(super) const PEEL: Color32 = hex(0xFF9A2E);
 
 const MANDARIN: Palette = {
     let accent = hex(0xFF8A1F);
@@ -508,11 +516,12 @@ const MANDARIN: Palette = {
         wheel_disc: hex(0xFFF3DF),
         sector_selected_text: on_accent,
         sector_selected_opacity: 1.0,
-        list_bg: hex(0xFFF3E4),
-        list_line: line,
+        list_bg: hex(0xFFF6E6),
+        list_line: PEEL,
+        list_pith: Some(hex(0xFFE7C4)),
         row_bg: Color32::WHITE,
         row_line: line,
-        row_hover: hover,
+        row_hover: hex(0xFFFBF4),
         command_bg: hex(0x2B1A0E),
         command_text: hex(0xFFF8EF),
         wheel_action_hover: accent,
@@ -690,16 +699,23 @@ mod tests {
             };
             0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
         }
+        let check = |fg, bg, minimum| {
+            let (a, b) = (luminance(fg), luminance(bg));
+            let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+            assert!(contrast >= minimum, "{fg:?} vs {bg:?}: {contrast:.2}");
+        };
         for colors in palettes() {
             for (fg, bg, minimum) in [
                 (colors.text, colors.bg, 7.0),
                 (colors.text, colors.row_bg, 7.0),
                 (colors.dim, colors.bg, 3.0),
             ] {
-                let (a, b) = (luminance(fg), luminance(bg));
-                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-                assert!(contrast >= minimum, "{fg:?} vs {bg:?}: {contrast:.2}");
+                check(fg, bg, minimum);
             }
+        }
+        for colors in [&WATERMELON, &MANDARIN] {
+            check(colors.text, colors.list_bg, 7.0);
+            check(colors.dim, colors.list_bg, 3.0);
         }
     }
 

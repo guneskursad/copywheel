@@ -1,7 +1,7 @@
 //! Drawing the wheel and its search and command card.
 
 use super::shapes::*;
-use super::theme::{Palette, Skin, hex};
+use super::theme::{PEEL, Palette, RIND, Skin, hex};
 use super::wheel::{SCROLL_TO_ROW, SHORTCUT_NUMBERS, SegAction, Src, shortcut_digit};
 use super::*;
 
@@ -12,6 +12,8 @@ const R_IN: f32 = 56.0;
 const CENTER_WELL_WIDTH: f32 = 5.0;
 const CARD_GAP: f32 = 18.0;
 const CARD_INSET: f32 = 14.0;
+const CARD_RADIUS: u8 = 16;
+const CARD_PEEL_WIDTH: u8 = 3;
 const SEARCH_HEIGHT: f32 = 36.0;
 const ROW: f32 = 44.0;
 const ROW_GAP: f32 = 6.0;
@@ -30,11 +32,9 @@ const CENTER_ARC_HALF_SPAN: f32 = 35.0 * PI / 180.0;
 const SELECTION_SECONDS: f64 = 0.120;
 const FRUIT_PEEL_WIDTH: f32 = 10.0;
 const FRUIT_PITH_WIDTH: f32 = 4.0;
-const RIND: Color32 = hex(0x2E8B57);
 const RIND_STRIPE: Color32 = hex(0x6CCB8A);
 const PALE_RIND: Color32 = hex(0xEAF7DC);
 const SEED: Color32 = hex(0x2A1215);
-const PEEL: Color32 = hex(0xFF9A2E);
 const PORE: Color32 = hex(0xF07C10);
 const LEAF: Color32 = hex(0x4CAF50);
 
@@ -285,6 +285,32 @@ fn paint_mandarin_leaf(painter: &egui::Painter, center: Pos2, radius: f32) {
         })
         .collect();
     painter.add(egui::Shape::convex_polygon(points, LEAF, Stroke::NONE));
+}
+
+fn paint_mandarin_card_pores(painter: &egui::Painter, card: Rect, alpha: f32) {
+    let inset = f32::from(CARD_PEEL_WIDTH) / 2.0;
+    let mut outline = Vec::new();
+    egui::epaint::tessellator::path::rounded_rectangle(
+        &mut outline,
+        card.shrink(inset),
+        egui::epaint::CornerRadiusF32::same(f32::from(CARD_RADIUS) - inset),
+    );
+
+    let color = with_alpha(PORE, alpha);
+    let mut distance = 8.0;
+    let mut index = 0_u32;
+    for (&start, &end) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+        let length = start.distance(end);
+        while distance < length {
+            painter.circle_filled(start.lerp(end, distance / length), 0.9, color);
+            let hash = (index ^ (index >> 3))
+                .wrapping_mul(0x9E37_79B9)
+                .rotate_left(13);
+            distance += 12.0 + (hash & 255) as f32 / 255.0 * 6.0;
+            index += 1;
+        }
+        distance -= length;
+    }
 }
 
 fn paint_seeds(
@@ -1025,18 +1051,37 @@ impl App {
                         close = true;
                     }
                 }
-                card_shadow(colors, &painter, card, 16, alpha, 0.55);
+                let fruit_card = colors.list_pith.is_some();
+                card_shadow(colors, &painter, card, CARD_RADIUS, alpha, 0.55);
                 painter.rect_filled(
                     card,
-                    CornerRadius::same(16),
+                    CornerRadius::same(CARD_RADIUS),
                     with_alpha(colors.list_bg, alpha),
                 );
                 painter.rect_stroke(
                     card,
-                    CornerRadius::same(16),
-                    Stroke::new(1.0_f32, with_alpha(colors.list_line, alpha)),
+                    CornerRadius::same(CARD_RADIUS),
+                    Stroke::new(
+                        if fruit_card {
+                            f32::from(CARD_PEEL_WIDTH)
+                        } else {
+                            1.0
+                        },
+                        with_alpha(colors.list_line, alpha),
+                    ),
                     StrokeKind::Inside,
                 );
+                if let Some(pith) = colors.list_pith {
+                    painter.rect_stroke(
+                        card.shrink(f32::from(CARD_PEEL_WIDTH)),
+                        CornerRadius::same(CARD_RADIUS - CARD_PEEL_WIDTH),
+                        Stroke::new(2.0_f32, with_alpha(pith, alpha)),
+                        StrokeKind::Inside,
+                    );
+                    if colors.skin == Skin::Mandarin {
+                        paint_mandarin_card_pores(&painter, card, alpha);
+                    }
+                }
                 paint_corner_screws(&painter, card, colors, alpha);
 
                 let inner = card.shrink(CARD_INSET);
@@ -1048,7 +1093,7 @@ impl App {
                     !prompt_open && super::wheel::take_wheel_copy(ctx, search_id, search_focused);
                 let (search_edge, border_width) = if search_focused {
                     (colors.accent, 1.5_f32)
-                } else if colors.skin == Skin::Neon {
+                } else if fruit_card || colors.skin == Skin::Neon {
                     (colors.accent, 1.0)
                 } else {
                     (colors.list_line, 1.0)
@@ -1128,7 +1173,14 @@ impl App {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 Frame::NONE
                                     .fill(colors.list_bg)
-                                    .stroke(Stroke::new(1.0_f32, colors.list_line))
+                                    .stroke(Stroke::new(
+                                        1.0_f32,
+                                        if fruit_card {
+                                            colors.row_line
+                                        } else {
+                                            colors.list_line
+                                        },
+                                    ))
                                     .corner_radius(CornerRadius::same(6))
                                     .inner_margin(Margin::symmetric(6, 2))
                                     .show(ui, |ui| {
@@ -1221,7 +1273,14 @@ impl App {
                         let seg = &segs[sel];
                         Frame::NONE
                             .fill(colors.bg2)
-                            .stroke(Stroke::new(1.0f32, colors.line))
+                            .stroke(Stroke::new(
+                                1.0_f32,
+                                if fruit_card {
+                                    colors.row_line
+                                } else {
+                                    colors.line
+                                },
+                            ))
                             .corner_radius(CornerRadius::same(12))
                             .inner_margin(Margin::same(12))
                             .show(ui, |ui| {
@@ -1373,19 +1432,7 @@ impl App {
                                     paste_row = Some(r);
                                 }
                                 let p = ui.painter_at(rr);
-                                if on {
-                                    let face = rr.shrink2(vec2(0.0, 1.0));
-                                    p.rect_filled(face, CornerRadius::same(7), accent_soft);
-                                    let bar = Rect::from_min_size(
-                                        rr.min + vec2(2.0, 7.0),
-                                        vec2(3.0, ROW - 14.0),
-                                    );
-                                    p.rect_filled(
-                                        bar,
-                                        CornerRadius::same(2),
-                                        with_alpha(colors.accent, alpha),
-                                    );
-                                } else {
+                                if fruit_card || !on {
                                     let fill = if hovered {
                                         colors.row_hover
                                     } else {
@@ -1397,6 +1444,21 @@ impl App {
                                         with_alpha(fill, alpha),
                                         Stroke::new(1.0_f32, with_alpha(colors.row_line, alpha)),
                                         StrokeKind::Inside,
+                                    );
+                                }
+                                if on {
+                                    if !fruit_card {
+                                        let face = rr.shrink2(vec2(0.0, 1.0));
+                                        p.rect_filled(face, CornerRadius::same(7), accent_soft);
+                                    }
+                                    let bar = Rect::from_min_size(
+                                        rr.min + vec2(2.0, 7.0),
+                                        vec2(3.0, ROW - 14.0),
+                                    );
+                                    p.rect_filled(
+                                        bar,
+                                        CornerRadius::same(2),
+                                        with_alpha(colors.accent, alpha),
                                     );
                                 }
                                 if let Src::Fav(fid) = it.src
