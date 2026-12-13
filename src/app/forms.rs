@@ -343,6 +343,8 @@ impl App {
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.spacing_mut().interact_size.y = 28.0;
         ui.spacing_mut().scroll.foreground_color = true;
+        // Selectable labels would take the drag that moves the window.
+        ui.style_mut().interaction.selectable_labels = false;
         ui.style_mut()
             .text_styles
             .insert(egui::TextStyle::Body, FontId::proportional(14.0));
@@ -367,6 +369,8 @@ impl App {
 
         ScrollArea::vertical()
             .auto_shrink([false, false])
+            // A drag on the page moves the window; the wheel and the scroll bar still scroll.
+            .drag_to_scroll(false)
             .show(ui, |ui| {
                 let width = (ui.available_width() - 40.0).clamp(0.0, 560.0);
                 let mut bounds = ui.available_rect_before_wrap();

@@ -752,6 +752,17 @@ impl App {
                 ui.disable();
             }
             let bounds = ui.max_rect();
+            if self.tab == Tab::Settings {
+                // Empty space on the Settings page moves the window; widgets on top keep their clicks.
+                let bg = ui.interact(
+                    ui.ctx().screen_rect(),
+                    Id::new("settings_bg"),
+                    Sense::drag(),
+                );
+                if bg.drag_started() {
+                    ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+                }
+            }
             super::shapes::paint_corner_screws(ui.painter(), frame.fill_rect(bounds), colors, 1.0);
             let top = Rect::from_min_size(bounds.min, vec2(bounds.width(), TOP_HEIGHT));
             self.top_bar(&mut pane(

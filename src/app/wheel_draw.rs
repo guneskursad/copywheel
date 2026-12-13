@@ -453,7 +453,11 @@ impl App {
                 let r_in = R_IN * scale;
                 let step = TAU / n as f32;
                 let mid_of = |i: usize| -PI / 2.0 + i as f32 * step;
-                let area = ui.interact(rect, Id::new("wheel_area"), Sense::click());
+                let area = ui.interact(rect, Id::new("wheel_area"), Sense::click_and_drag());
+                // Dragging the ring, the center or empty space moves the window.
+                if area.drag_started() && drag_id.is_none() {
+                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
                 let painter = ui.painter().clone();
 
                 // ---- list card geometry: one place on each side of the wheel ----
