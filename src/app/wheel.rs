@@ -155,7 +155,7 @@ pub(super) fn group_hotkey_destination(store: &Store, id: u64) -> (Level, Option
 
 pub(super) enum SegAction {
     Open(Level),
-    Panel(u64),
+    Panel(Option<u64>),
     Paste(Src),
     Nothing,
 }
@@ -163,7 +163,7 @@ pub(super) enum SegAction {
 impl SegAction {
     pub(super) fn group_id(&self) -> Option<u64> {
         match self {
-            Self::Open(Level::Group(id)) | Self::Panel(id) => Some(*id),
+            Self::Open(Level::Group(id)) | Self::Panel(Some(id)) => Some(*id),
             _ => None,
         }
     }
@@ -222,7 +222,7 @@ impl App {
             v
         };
         let action = if subs.is_empty() {
-            SegAction::Panel(g.id)
+            SegAction::Panel(Some(g.id))
         } else {
             SegAction::Open(Level::Group(g.id))
         };
@@ -244,43 +244,9 @@ impl App {
                     .filter(|g| g.parent.is_none())
                     .map(|g| self.group_seg(g))
                     .collect();
-                v.push(Seg {
-                    label: "Recent".into(),
-                    action: SegAction::Open(Level::Recent),
-                    items: self
-                        .store
-                        .history
-                        .iter()
-                        .take(LIST_MAX)
-                        .map(|c| Item {
-                            title: format!(
-                                "{}{}",
-                                ago(c.created),
-                                c.source
-                                    .as_ref()
-                                    .map(|s| format!(" · {s}"))
-                                    .unwrap_or_default()
-                            ),
-                            detail: c.content.preview(90),
-                            src: Src::Clip(c.id),
-                        })
-                        .collect(),
-                    detail: String::new(),
-                });
+                v.push(recent_segment(&self.store));
                 v
             }
-            Level::Recent => self
-                .store
-                .history
-                .iter()
-                .take(PER_PAGE * 3)
-                .map(|c| Seg {
-                    label: c.content.preview(22),
-                    action: SegAction::Paste(Src::Clip(c.id)),
-                    items: Vec::new(),
-                    detail: c.content.preview(600),
-                })
-                .collect(),
             Level::Group(gid) => {
                 let mut v: Vec<Seg> = self
                     .store
@@ -320,7 +286,6 @@ impl App {
     pub(super) fn wheel_title(&self) -> String {
         match self.wheel.level {
             Level::Root => "Favorites".into(),
-            Level::Recent => "Recent".into(),
             Level::Group(g) => self.store.group_path(g),
         }
     }
@@ -344,16 +309,20 @@ impl App {
         match seg.action {
             SegAction::Open(level) => {
                 ctx.memory_mut(|m| m.surrender_focus(search_id()));
-                self.wheel = WheelState::new(level, ctx.input(|i| i.time));
+                self.wheel = WheelState {
+                    last_escape: self.wheel.last_escape,
+                    ..WheelState::new(level, ctx.input(|i| i.time))
+                };
                 self.wheel_query.clear();
             }
-            SegAction::Panel(_) => self.wheel_focus_group_panel(ctx, index, &seg.items),
+            SegAction::Panel(None) if seg.items.is_empty() => {}
+            SegAction::Panel(_) => self.wheel_focus_panel(ctx, index, &seg.items),
             SegAction::Paste(source) => self.paste_wheel(source),
             SegAction::Nothing => {}
         }
     }
 
-    fn wheel_focus_group_panel(&mut self, ctx: &egui::Context, index: usize, items: &[Item]) {
+    fn wheel_focus_panel(&mut self, ctx: &egui::Context, index: usize, items: &[Item]) {
         ctx.memory_mut(|m| m.surrender_focus(search_id()));
         self.wheel_query.clear();
         self.wheel.sel = index;
@@ -367,12 +336,12 @@ impl App {
         match shortcut {
             WheelShortcut::Segment(index) => {
                 let Some(seg) = segs.get(index) else { return };
-                self.wheel.sel = index;
-                self.wheel.item = None;
+                if !matches!(seg.action, SegAction::Panel(_)) {
+                    self.wheel.sel = index;
+                    self.wheel.item = None;
+                }
                 if let SegAction::Paste(source) = seg.action {
                     self.copy_wheel(source);
-                } else if matches!(seg.action, SegAction::Panel(_)) {
-                    self.wheel_focus_group_panel(ctx, index, &seg.items);
                 } else {
                     self.wheel_activate(ctx, index);
                 }
@@ -503,6 +472,10 @@ impl App {
     }
 
     pub(super) fn wheel_back(&mut self, ctx: &egui::Context) {
+        self.wheel_back_with_root_close(ctx, true);
+    }
+
+    fn wheel_back_with_root_close(&mut self, ctx: &egui::Context, close_root: bool) {
         if self.wheel.number_panel {
             self.wheel.number_panel = false;
             self.wheel_query.clear();
@@ -520,24 +493,25 @@ impl App {
             return;
         }
         match self.wheel.level {
-            Level::Root => self.hide(),
-            level => {
-                let (target, sel) = match level {
-                    Level::Group(g) => {
-                        let parent = self.store.group(g).and_then(|x| x.parent);
-                        let pos = self
-                            .store
-                            .children(parent)
-                            .iter()
-                            .position(|&id| id == g)
-                            .unwrap_or(0);
-                        (parent.map(Level::Group).unwrap_or(Level::Root), pos)
-                    }
-                    _ => (Level::Root, self.store.children(None).len()),
+            Level::Root if close_root => self.hide(),
+            Level::Root => {}
+            Level::Group(group) => {
+                let parent = self.store.group(group).and_then(|g| g.parent);
+                let sel = self
+                    .store
+                    .children(parent)
+                    .iter()
+                    .position(|&id| id == group)
+                    .unwrap_or(0);
+                self.wheel = WheelState {
+                    sel: sel % PER_PAGE,
+                    page: sel / PER_PAGE,
+                    last_escape: self.wheel.last_escape,
+                    ..WheelState::new(
+                        parent.map_or(Level::Root, Level::Group),
+                        ctx.input(|i| i.time),
+                    )
                 };
-                self.wheel = WheelState::new(target, ctx.input(|i| i.time));
-                self.wheel.sel = sel % PER_PAGE;
-                self.wheel.page = sel / PER_PAGE;
             }
         }
     }
@@ -553,6 +527,10 @@ impl App {
 
     pub(super) fn wheel_keys(&mut self, ctx: &egui::Context) {
         if self.pending_snippet.is_some() {
+            // The snippet prompt consumes Escape after the wheel handles input.
+            if let Some(time) = ctx.input(|i| escape_repeat(i).map(|_| i.time)) {
+                self.wheel.last_escape = Some(time);
+            }
             return;
         }
         if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Z)) {
@@ -574,19 +552,19 @@ impl App {
         let search_focused = ctx.memory(|m| m.has_focus(search_id));
 
         let (esc, panel) = ctx.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::NONE, Key::Escape),
-                i.consume_key(Modifiers::COMMAND, Key::Comma),
-            )
+            let esc = escape_repeat(i).map(|repeat| (i.time, repeat));
+            i.consume_key(Modifiers::NONE, Key::Escape);
+            (esc, i.consume_key(Modifiers::COMMAND, Key::Comma))
         });
         if panel {
             self.show(ctx, Mode::Panel, Level::Root);
             self.tab = Tab::Favorites;
             return;
         }
-        if esc {
+        if let Some((time, repeat)) = esc {
+            let close_root = escape_closes_root(self.wheel.last_escape.replace(time), time, repeat);
             if self.wheel.number_panel {
-                self.wheel_back(ctx);
+                self.wheel_back_with_root_close(ctx, close_root);
                 return;
             }
             // egui releases the focused widget before the app receives Escape.
@@ -599,7 +577,7 @@ impl App {
                 if was_searching && !self.wheel_query.trim().is_empty() {
                     ctx.memory_mut(|m| m.request_focus(search_id));
                 }
-                self.wheel_back(ctx);
+                self.wheel_back_with_root_close(ctx, close_root);
             }
             return;
         }
@@ -727,13 +705,61 @@ impl App {
             }
         } else if k < n && !self.wheel.number_panel {
             if segs[k].items.is_empty() || matches!(segs[k].action, SegAction::Panel(_)) {
-                self.wheel.sel = k;
+                if !matches!(segs[k].action, SegAction::Panel(_)) {
+                    self.wheel.sel = k;
+                }
                 self.wheel_activate(ctx, k);
             } else {
                 self.wheel_select(&segs, k, true);
             }
         }
     }
+}
+
+fn recent_segment(store: &Store) -> Seg {
+    Seg {
+        label: "Recent".into(),
+        action: SegAction::Panel(None),
+        items: store
+            .history
+            .iter()
+            .take(LIST_MAX)
+            .map(|c| Item {
+                title: format!(
+                    "{}{}",
+                    ago(c.created),
+                    c.source
+                        .as_ref()
+                        .map(|s| format!(" · {s}"))
+                        .unwrap_or_default()
+                ),
+                detail: c.content.preview(90),
+                src: Src::Clip(c.id),
+            })
+            .collect(),
+        detail: String::new(),
+    }
+}
+
+fn escape_repeat(input: &egui::InputState) -> Option<bool> {
+    input
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            egui::Event::Key {
+                key: Key::Escape,
+                pressed: true,
+                modifiers,
+                repeat,
+                ..
+            } if modifiers.matches_logically(Modifiers::NONE) => Some(*repeat),
+            _ => None,
+        })
+        .min()
+}
+
+fn escape_closes_root(last_escape: Option<f64>, time: f64, repeat: bool) -> bool {
+    !repeat && last_escape.is_none_or(|last| time - last >= 0.8)
 }
 
 fn wheel_search(store: &Store, query: &str) -> Vec<Item> {
@@ -827,6 +853,34 @@ mod tests {
             repeat,
             modifiers,
         }
+    }
+
+    #[test]
+    fn recent_uses_the_side_panel_with_newest_clip_first() {
+        let mut store = Store::default();
+        assert!(recent_segment(&store).items.is_empty());
+        for id in (1..=2).rev() {
+            store.history.push_back(Clip {
+                id,
+                ..Clip::default()
+            });
+        }
+        let recent = recent_segment(&store);
+        assert!(matches!(recent.action, SegAction::Panel(None)));
+        assert_eq!(recent.action.group_id(), None);
+        let first = step_item(&recent.items, None, 1).unwrap();
+        assert!(matches!(recent.items[first].src, Src::Clip(2)));
+        let next = step_item(&recent.items, Some(first), 1).unwrap();
+        assert!(matches!(recent.items[next].src, Src::Clip(1)));
+    }
+
+    #[test]
+    fn root_escape_requires_a_fresh_press_after_the_cooldown() {
+        assert!(escape_closes_root(None, 0.0, false));
+        assert!(!escape_closes_root(Some(0.0), 0.79, false));
+        assert!(escape_closes_root(Some(0.0), 0.8, false));
+        assert!(!escape_closes_root(None, 1.0, true));
+        assert!(!escape_closes_root(Some(0.0), 1.0, true));
     }
 
     #[test]

@@ -63,11 +63,10 @@ enum HotAction {
 /// Pieces on one page of the wheel.
 const PER_PAGE: usize = 10;
 
-/// What the wheel shows: the groups, the latest copies, or one group's favorites.
+/// What the wheel shows: the root segments or one group's segments.
 #[derive(Clone, Copy, PartialEq)]
 enum Level {
     Root,
-    Recent,
     Group(u64),
 }
 
@@ -81,6 +80,7 @@ struct WheelState {
     number_panel: bool,
     reset_card_scroll: bool,
     opened: f64,
+    last_escape: Option<f64>,
 }
 
 impl WheelState {
@@ -93,6 +93,7 @@ impl WheelState {
             number_panel: false,
             reset_card_scroll: false,
             opened,
+            last_escape: None,
         }
     }
 }
@@ -532,7 +533,6 @@ impl App {
         {
             let roots = self.store.children(None);
             let index = match self.wheel.level {
-                Level::Recent => Some(roots.len()),
                 Level::Group(group) => roots.iter().position(|&id| id == group),
                 Level::Root => None,
             };
