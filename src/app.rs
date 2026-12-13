@@ -304,13 +304,10 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         setup_style(&ctx);
 
-        let shot_theme =
-            shot.as_ref()
-                .and_then(|_| match std::env::var("COPYWHEEL_THEME").as_deref() {
-                    Ok("light") => Some(Theme::Light),
-                    Ok("dark") => Some(Theme::Dark),
-                    _ => None,
-                });
+        let shot_theme = shot
+            .as_ref()
+            .and_then(|_| std::env::var("COPYWHEEL_THEME").ok())
+            .and_then(|name| Theme::from_name(&name));
         let mut store = Store::load(shot.is_some());
         theme::apply(&ctx, shot_theme.unwrap_or(store.settings.theme));
         if shot.is_some() && store.load_notice.is_none() && store.history.is_empty() {

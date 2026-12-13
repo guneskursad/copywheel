@@ -131,12 +131,61 @@ pub enum Theme {
     System,
     Light,
     Dark,
+    Machined,
+    Bolted,
+    Neon,
+    Glass,
+    Cloud,
+    Lavender,
+    Midnight,
+}
+
+impl Theme {
+    pub const ALL: [Self; 10] = [
+        Self::System,
+        Self::Light,
+        Self::Dark,
+        Self::Machined,
+        Self::Bolted,
+        Self::Neon,
+        Self::Glass,
+        Self::Cloud,
+        Self::Lavender,
+        Self::Midnight,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+            Self::Machined => "Machined",
+            Self::Bolted => "Bolted",
+            Self::Neon => "Neon HUD",
+            Self::Glass => "Frosted Glass",
+            Self::Cloud => "Cloud",
+            Self::Lavender => "Lavender",
+            Self::Midnight => "Midnight",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name))
+            .ok()
+    }
+
+    fn deserialize_setting<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(Self::from_name).unwrap_or_default())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "Theme::deserialize_setting")]
     pub theme: Theme,
     pub duplicates: Duplicates,
     /// An entry pasted from the app moves to the top (`features.moveCopiedSnapshotToTheTop`,
@@ -1548,6 +1597,38 @@ mod tests {
             serde_json::to_value(&saved.settings).unwrap()["theme"],
             "system"
         );
+    }
+
+    #[test]
+    fn saved_theme_round_trips_and_unknown_theme_preserves_settings() {
+        for (name, theme) in [
+            ("system", Theme::System),
+            ("light", Theme::Light),
+            ("dark", Theme::Dark),
+            ("neon", Theme::Neon),
+            ("future", Theme::System),
+        ] {
+            let saved: Store = serde_json::from_value(serde_json::json!({
+                "settings": { "theme": name, "history_limit": 750, "auto_paste": false }
+            }))
+            .unwrap();
+            assert_eq!(saved.settings.theme, theme);
+            assert_eq!(saved.settings.history_limit, 750);
+            assert!(!saved.settings.auto_paste);
+            let round_trip = serde_json::to_value(&saved.settings).unwrap();
+            assert_eq!(
+                round_trip["theme"],
+                if name == "future" { "system" } else { name }
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_theme_preserves_settings() {
+        let saved: Store =
+            serde_json::from_str(r#"{"settings":{"theme":42,"history_limit":750}}"#).unwrap();
+        assert_eq!(saved.settings.theme, Theme::System);
+        assert_eq!(saved.settings.history_limit, 750);
     }
 
     #[test]

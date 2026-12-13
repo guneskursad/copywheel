@@ -13,7 +13,18 @@ const ACCENT_SOFT_DARK: Color32 = Color32::from_rgba_premultiplied(5, 35, 32, 46
 const ON_ACCENT: Color32 = hex(0x06201D);
 const ACCENT_GRADIENT: (Color32, Color32) = (hex(0x19C2B0), hex(0x0E8F84));
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Skin {
+    Flat,
+    Machined,
+    Bolted,
+    Neon,
+    Glass,
+}
+
 pub(super) struct Palette {
+    #[allow(dead_code)] // Used by the wheel skins.
+    pub skin: Skin,
     pub dark_mode: bool,
     pub bg: Color32,
     pub bg2: Color32,
@@ -56,6 +67,7 @@ const fn hex(rgb: u32) -> Color32 {
 }
 
 const LIGHT: Palette = Palette {
+    skin: Skin::Flat,
     dark_mode: false,
     bg: hex(0xF5F6F8),
     bg2: Color32::WHITE,
@@ -95,6 +107,7 @@ const LIGHT: Palette = Palette {
 
 const DARK_SHADOW: Color32 = Color32::from_black_alpha(90);
 const DARK: Palette = Palette {
+    skin: Skin::Flat,
     dark_mode: true,
     bg: hex(0x1C1D21),
     bg2: hex(0x26272C),
@@ -132,19 +145,311 @@ const DARK: Palette = Palette {
     widget_line: hex(0x474A52),
 };
 
-pub(super) fn palette(ctx: &egui::Context) -> &'static Palette {
-    match ctx.theme() {
-        egui::Theme::Light => &LIGHT,
-        egui::Theme::Dark => &DARK,
+const fn soft_accent(accent: Color32, opacity: u8) -> Color32 {
+    // Match Color32::gamma_multiply_u8, which is not const in egui 0.31.
+    const fn channel(value: u8, opacity: u8) -> u8 {
+        ((value as u16 * opacity as u16 + 127) / 255) as u8
     }
+
+    Color32::from_rgba_premultiplied(
+        channel(accent.r(), opacity),
+        channel(accent.g(), opacity),
+        channel(accent.b(), opacity),
+        opacity,
+    )
+}
+
+const MACHINED: Palette = {
+    let accent = hex(0xFF7A1A);
+    Palette {
+        skin: Skin::Machined,
+        bg: hex(0x1D2026),
+        bg2: hex(0x262A31),
+        line: hex(0x3A3F48),
+        text: hex(0xECEAE6),
+        dim: hex(0x9C9A94),
+        accent,
+        accent_soft: soft_accent(accent, 46),
+        on_accent: hex(0x1C0D02),
+        sector_fill: hex(0x23272E),
+        sector_line: TRANSPARENT,
+        sector_track: hex(0x242830),
+        wheel_disc: hex(0x15171B),
+        sector_selected_text: hex(0xFFB880),
+        list_bg: hex(0x23262C),
+        row_bg: hex(0x2B2F36),
+        hover: hex(0x343941),
+        command_bg: hex(0x14161A),
+        sector_selected_opacity: 0.0,
+        keycap_bg: hex(0x343941),
+        list_line: hex(0x3A3F48),
+        row_line: hex(0x3A3F48),
+        row_hover: hex(0x343941),
+        widget_hover: hex(0x343941),
+        widget_line: hex(0x3A3F48),
+        command_text: hex(0xECEAE6),
+        wheel_action_hover: accent,
+        ..DARK
+    }
+};
+
+const BOLTED: Palette = {
+    let accent = hex(0xF56A1C);
+    let on_accent = hex(0x1A0B02);
+    Palette {
+        skin: Skin::Bolted,
+        bg: hex(0x1A1B1E),
+        bg2: hex(0x2A2B2F),
+        line: hex(0x44464C),
+        text: hex(0xE9E1D0),
+        dim: hex(0xA39D90),
+        accent,
+        accent_soft: soft_accent(accent, 46),
+        on_accent,
+        sector_fill: hex(0x3A3B40),
+        sector_line: hex(0x44464C),
+        sector_track: hex(0x121316),
+        wheel_disc: hex(0x0C0F12),
+        sector_selected_text: on_accent,
+        list_bg: hex(0x26272B),
+        row_bg: hex(0x303136),
+        hover: hex(0x3A3B40),
+        command_bg: hex(0x121316),
+        sector_selected_opacity: 1.0,
+        keycap_bg: hex(0x3A3B40),
+        list_line: hex(0x44464C),
+        row_line: hex(0x44464C),
+        row_hover: hex(0x3A3B40),
+        widget_hover: hex(0x3A3B40),
+        widget_line: hex(0x44464C),
+        command_text: hex(0xE9E1D0),
+        wheel_action_hover: accent,
+        ..DARK
+    }
+};
+
+const NEON: Palette = {
+    let accent = hex(0x26E6EB);
+    Palette {
+        skin: Skin::Neon,
+        bg: hex(0x10131A),
+        bg2: hex(0x181C25),
+        line: hex(0x2A303D),
+        text: hex(0xDCE1EA),
+        dim: hex(0x8C94A6),
+        accent,
+        accent_soft: soft_accent(accent, 46),
+        on_accent: hex(0x04191A),
+        sector_fill: hex(0x1A1E28),
+        sector_line: hex(0x2E3544),
+        sector_track: hex(0x212634),
+        wheel_disc: hex(0x141821),
+        sector_selected_text: hex(0xA2F8FA),
+        list_bg: hex(0x161A22),
+        row_bg: hex(0x1E2330),
+        hover: hex(0x262C39),
+        command_bg: hex(0x0D1016),
+        sector_selected_opacity: 0.15,
+        keycap_bg: hex(0x262C39),
+        list_line: hex(0x2A303D),
+        row_line: hex(0x2A303D),
+        row_hover: hex(0x262C39),
+        widget_hover: hex(0x262C39),
+        widget_line: hex(0x2A303D),
+        command_text: hex(0xDCE1EA),
+        wheel_action_hover: accent,
+        ..DARK
+    }
+};
+
+const GLASS: Palette = {
+    let accent = hex(0x63F2CB);
+    let on_accent = hex(0x04231B);
+    Palette {
+        skin: Skin::Glass,
+        bg: hex(0x485062),
+        bg2: hex(0x566073),
+        line: hex(0x7A8396),
+        text: hex(0xF4F6FA),
+        dim: hex(0xC9CED8),
+        accent,
+        accent_soft: soft_accent(accent, 46),
+        on_accent,
+        sector_fill: hex(0x5A6377),
+        sector_line: hex(0x7A8396),
+        sector_track: hex(0x535C70),
+        wheel_disc: hex(0x646D80),
+        sector_selected_text: on_accent,
+        list_bg: hex(0x4F576A),
+        // Darken the reference row to preserve 7:1 text contrast.
+        row_bg: hex(0x4B5468),
+        hover: hex(0x555F73),
+        command_bg: hex(0x373F50),
+        sector_selected_opacity: 0.85,
+        keycap_bg: hex(0x555F73),
+        list_line: hex(0x7A8396),
+        row_line: hex(0x7A8396),
+        row_hover: hex(0x555F73),
+        widget_hover: hex(0x555F73),
+        widget_line: hex(0x7A8396),
+        command_text: hex(0xF4F6FA),
+        wheel_action_hover: accent,
+        ..DARK
+    }
+};
+
+const CLOUD: Palette = {
+    let accent = hex(0x007AFF);
+    Palette {
+        skin: Skin::Flat,
+        bg: hex(0xF2F2F7),
+        bg2: hex(0xFFFFFF),
+        line: hex(0xD8D8DE),
+        text: hex(0x1C1C1E),
+        dim: hex(0x6C6C70),
+        accent,
+        accent_soft: soft_accent(accent, 30),
+        on_accent: hex(0xFFFFFF),
+        sector_fill: hex(0xFFFFFF),
+        sector_line: hex(0xD8D8DE),
+        sector_track: hex(0xE5E5EA),
+        wheel_disc: hex(0xF2F2F7),
+        sector_selected_text: hex(0x004FA8),
+        list_bg: hex(0xF2F2F7),
+        row_bg: hex(0xFFFFFF),
+        hover: hex(0xE5E5EA),
+        command_bg: hex(0x2C2C2E),
+        sector_selected_opacity: 0.10,
+        keycap_bg: hex(0xE5E5EA),
+        list_line: hex(0xD8D8DE),
+        row_line: hex(0xD8D8DE),
+        row_hover: hex(0xF2F2F7),
+        widget_hover: hex(0xE5E5EA),
+        widget_line: hex(0xD8D8DE),
+        wheel_action_hover: hex(0x004FA8),
+        ..LIGHT
+    }
+};
+
+const LAVENDER: Palette = {
+    let accent = hex(0xAF52DE);
+    Palette {
+        skin: Skin::Flat,
+        bg: hex(0xF5F2FA),
+        bg2: hex(0xFFFFFF),
+        line: hex(0xE0D8EC),
+        text: hex(0x1E1A24),
+        dim: hex(0x6E6678),
+        accent,
+        accent_soft: soft_accent(accent, 30),
+        on_accent: hex(0xFFFFFF),
+        sector_fill: hex(0xFFFFFF),
+        sector_line: hex(0xE0D8EC),
+        sector_track: hex(0xEEE7F5),
+        wheel_disc: hex(0xF5F2FA),
+        sector_selected_text: hex(0x73279C),
+        list_bg: hex(0xF1ECF7),
+        row_bg: hex(0xFFFFFF),
+        hover: hex(0xEEE7F5),
+        command_bg: hex(0x2B2633),
+        sector_selected_opacity: 0.10,
+        keycap_bg: hex(0xEEE7F5),
+        list_line: hex(0xE0D8EC),
+        row_line: hex(0xE0D8EC),
+        row_hover: hex(0xF5F2FA),
+        widget_hover: hex(0xEEE7F5),
+        widget_line: hex(0xE0D8EC),
+        wheel_action_hover: hex(0x73279C),
+        ..LIGHT
+    }
+};
+
+const MIDNIGHT: Palette = {
+    let accent = hex(0x0A84FF);
+    Palette {
+        skin: Skin::Flat,
+        bg: hex(0x1C1C1E),
+        bg2: hex(0x2C2C2E),
+        line: hex(0x3A3A3C),
+        text: hex(0xF2F2F7),
+        dim: hex(0x98989F),
+        accent,
+        accent_soft: soft_accent(accent, 46),
+        on_accent: hex(0xFFFFFF),
+        sector_fill: hex(0x232325),
+        sector_line: hex(0x3A3A3C),
+        sector_track: hex(0x2C2C2E),
+        wheel_disc: hex(0x18181A),
+        sector_selected_text: hex(0x8AC4FF),
+        list_bg: hex(0x1C1C1E),
+        row_bg: hex(0x2C2C2E),
+        hover: hex(0x343436),
+        command_bg: hex(0x121214),
+        sector_selected_opacity: 0.14,
+        keycap_bg: hex(0x343436),
+        list_line: hex(0x3A3A3C),
+        row_line: hex(0x3A3A3C),
+        row_hover: hex(0x343436),
+        widget_hover: hex(0x343436),
+        widget_line: hex(0x3A3A3C),
+        command_text: hex(0xF2F2F7),
+        wheel_action_hover: accent,
+        ..DARK
+    }
+};
+
+const ACTIVE_THEME: &str = "copywheel_theme";
+
+fn custom_palette(theme: Theme) -> Option<&'static Palette> {
+    Some(match theme {
+        Theme::System | Theme::Light | Theme::Dark => return None,
+        Theme::Machined => &MACHINED,
+        Theme::Bolted => &BOLTED,
+        Theme::Neon => &NEON,
+        Theme::Glass => &GLASS,
+        Theme::Cloud => &CLOUD,
+        Theme::Lavender => &LAVENDER,
+        Theme::Midnight => &MIDNIGHT,
+    })
+}
+
+pub(super) fn palette(ctx: &egui::Context) -> &'static Palette {
+    let theme = ctx.data(|data| data.get_temp::<Theme>(egui::Id::new(ACTIVE_THEME)));
+    theme
+        .and_then(custom_palette)
+        .unwrap_or_else(|| match ctx.theme() {
+            egui::Theme::Light => &LIGHT,
+            egui::Theme::Dark => &DARK,
+        })
 }
 
 pub(super) fn apply(ctx: &egui::Context, theme: Theme) {
-    ctx.set_theme(match theme {
-        Theme::System => egui::ThemePreference::System,
-        Theme::Light => egui::ThemePreference::Light,
-        Theme::Dark => egui::ThemePreference::Dark,
-    });
+    let id = egui::Id::new(ACTIVE_THEME);
+    let previous = ctx.data(|data| data.get_temp::<Theme>(id));
+    if previous == Some(theme) {
+        return;
+    }
+    ctx.data_mut(|data| data.insert_temp(id, theme));
+
+    if let Some(colors) = custom_palette(theme) {
+        let mode = if colors.dark_mode {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        };
+        ctx.set_theme(mode);
+        ctx.style_mut_of(mode, |style| style.visuals = colors.visuals());
+    } else {
+        if previous.and_then(custom_palette).is_some() {
+            setup_visuals(ctx);
+        }
+        ctx.set_theme(match theme {
+            Theme::System => egui::ThemePreference::System,
+            Theme::Light => egui::ThemePreference::Light,
+            Theme::Dark => egui::ThemePreference::Dark,
+            _ => unreachable!("custom themes have a fixed palette"),
+        });
+    }
 }
 
 impl Palette {
@@ -229,12 +534,45 @@ pub(super) fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 mod tests {
     use super::*;
 
+    fn palettes() -> impl Iterator<Item = &'static Palette> {
+        [&LIGHT, &DARK]
+            .into_iter()
+            .chain(Theme::ALL.into_iter().filter_map(custom_palette))
+    }
+
     #[test]
     fn wheel_selection_uses_the_shared_soft_accent() {
-        for (colors, opacity) in [(&LIGHT, 30), (&DARK, 46)] {
+        for colors in palettes() {
+            let opacity = if colors.dark_mode { 46 } else { 30 };
             let expected = colors.accent.gamma_multiply_u8(opacity);
             assert_eq!(colors.accent_soft, expected);
             assert_eq!(colors.wheel_selection(1.0), expected);
+        }
+    }
+
+    #[test]
+    fn palettes_meet_text_contrast_requirements() {
+        fn luminance(color: Color32) -> f64 {
+            let linear = |value| {
+                let channel = f64::from(value) / 255.0;
+                if channel <= 0.04045 {
+                    channel / 12.92
+                } else {
+                    ((channel + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+        }
+        for colors in palettes() {
+            for (fg, bg, minimum) in [
+                (colors.text, colors.bg, 7.0),
+                (colors.text, colors.row_bg, 7.0),
+                (colors.dim, colors.bg, 3.0),
+            ] {
+                let (a, b) = (luminance(fg), luminance(bg));
+                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(contrast >= minimum, "{fg:?} vs {bg:?}: {contrast:.2}");
+            }
         }
     }
 
@@ -261,5 +599,29 @@ mod tests {
                 assert_eq!(style.visuals.panel_fill, palette(ctx).bg);
             });
         }
+    }
+
+    #[test]
+    fn custom_palettes_install_and_restore_visuals() {
+        let ctx = egui::Context::default();
+        setup_visuals(&ctx);
+        for theme in Theme::ALL {
+            if let Some(colors) = custom_palette(theme) {
+                let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                    apply(ctx, theme);
+                    assert_eq!(palette(ctx).accent, colors.accent);
+                    assert_eq!(ctx.style().visuals.dark_mode, colors.dark_mode);
+                    assert_eq!(ctx.style().visuals.panel_fill, colors.bg);
+                });
+            }
+        }
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            apply(ctx, Theme::System);
+            assert_eq!(
+                ctx.style_of(egui::Theme::Light).visuals.panel_fill,
+                LIGHT.bg
+            );
+            assert_eq!(ctx.style_of(egui::Theme::Dark).visuals.panel_fill, DARK.bg);
+        });
     }
 }

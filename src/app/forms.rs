@@ -341,15 +341,19 @@ impl App {
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             section(ui, "General");
             ui.horizontal(|ui| {
-                ui.label("Appearance");
+                ui.label("Theme");
                 let current = self.shot_theme.unwrap_or(self.store.settings.theme);
-                if let Some(theme) = segmented_control(ui, "appearance", &[
-                    ("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark),
-                ], current) {
-                    self.dirty |= self.store.settings.theme != theme;
-                    self.store.settings.theme = theme;
-                    ui.ctx().request_repaint();
-                }
+                egui::ComboBox::from_id_salt("theme")
+                    .selected_text(current.label())
+                    .show_ui(ui, |ui| {
+                        for theme in Theme::ALL {
+                            if ui.selectable_label(current == theme, theme.label()).clicked() {
+                                self.dirty |= self.store.settings.theme != theme;
+                                self.store.settings.theme = theme;
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                    });
             });
             if ui.checkbox(&mut self.store.settings.launch_at_login, "Start CopyWheel at login").changed() {
                 self.dirty = true;
