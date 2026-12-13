@@ -168,16 +168,69 @@ pub(super) fn accent_button(ui: &mut Ui, text: &str) -> egui::Response {
     )
 }
 
-pub(super) fn section(ui: &mut Ui, title: &str) {
+/// Draws a switch. The caller supplies the checkbox WidgetInfo with its row label.
+pub(super) fn toggle_switch(ui: &mut Ui, value: &mut bool) -> egui::Response {
     let colors = palette(ui.ctx());
-    ui.add_space(10.0);
-    ui.label(
-        RichText::new(title.to_uppercase())
-            .size(11.0)
-            .strong()
-            .color(colors.accent),
-    );
-    ui.add_space(2.0);
+    let (rect, mut response) = ui.allocate_exact_size(vec2(36.0, 20.0), Sense::click());
+    if response.clicked() {
+        *value = !*value;
+        response.mark_changed();
+    }
+    let position = ui.ctx().animate_bool(response.id, *value);
+    let fill = if *value { colors.accent } else { colors.line };
+    ui.painter().rect_filled(rect, CornerRadius::same(10), fill);
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect.expand(2.0),
+            CornerRadius::same(12),
+            Stroke::new(1.0_f32, colors.accent),
+            StrokeKind::Outside,
+        );
+    }
+    let knob = pos2(rect.left() + 10.0 + 16.0 * position, rect.center().y);
+    ui.painter()
+        .circle_filled(knob + vec2(0.0, 1.0), 8.0, colors.card_shadow);
+    ui.painter().circle_filled(knob, 8.0, Color32::WHITE);
+    response
+}
+
+pub(super) fn settings_radio<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    value: &mut T,
+    choice: T,
+    label: &str,
+    label_clicked: bool,
+) {
+    let colors = palette(ui.ctx());
+    let (rect, mut response) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::click());
+    if (response.clicked() || label_clicked) && *value != choice {
+        *value = choice;
+        response.mark_changed();
+    }
+    if label_clicked {
+        response.request_focus();
+    }
+    let selected = *value == choice;
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::RadioButton,
+            ui.is_enabled(),
+            selected,
+            label,
+        )
+    });
+    let center = rect.center();
+    if selected {
+        ui.painter().circle_filled(center, 8.0, colors.accent);
+        ui.painter().circle_filled(center, 3.0, Color32::WHITE);
+    } else {
+        ui.painter()
+            .circle_stroke(center, 7.25, Stroke::new(1.5_f32, colors.dim));
+    }
+    if response.has_focus() {
+        ui.painter()
+            .circle_stroke(center, 10.0, Stroke::new(1.0_f32, colors.accent));
+    }
 }
 
 pub(super) fn empty_note(ui: &mut Ui, text: &str) {
@@ -878,5 +931,49 @@ mod key_label_tests {
             format_key_label(KeyStyle::Windows, Modifiers::COMMAND, ""),
             "Ctrl"
         );
+    }
+}
+
+#[cfg(test)]
+mod switch_tests {
+    use super::*;
+
+    #[test]
+    fn click_flips_switch_and_marks_response_changed() {
+        let ctx = egui::Context::default();
+        let mut value = false;
+        let mut render = |events| {
+            let mut result = None;
+            let _ = ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let response = toggle_switch(ui, &mut value);
+                        result = Some((response.rect.center(), value, response.changed()));
+                    });
+                },
+            );
+            result.unwrap()
+        };
+
+        let (pos, initial, changed) = render(vec![]);
+        assert!(!initial);
+        assert!(!changed);
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        render(vec![egui::Event::PointerMoved(pos), click(true)]);
+        let (_, value, changed) = render(vec![click(false)]);
+        assert!(value);
+        assert!(changed);
+        let (_, value, changed) = render(vec![]);
+        assert!(value);
+        assert!(!changed);
     }
 }

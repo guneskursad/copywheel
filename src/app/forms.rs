@@ -338,16 +338,65 @@ impl App {
 
     pub(super) fn settings_page(&mut self, ui: &mut Ui) {
         let colors = palette(ui.ctx());
-        ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            section(ui, "General");
-            ui.horizontal(|ui| {
-                ui.label("Theme");
+        ui.painter()
+            .rect_filled(ui.max_rect(), CornerRadius::ZERO, colors.bg);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.spacing_mut().interact_size.y = 28.0;
+        ui.spacing_mut().scroll.foreground_color = true;
+        ui.style_mut()
+            .text_styles
+            .insert(egui::TextStyle::Body, FontId::proportional(14.0));
+        ui.visuals_mut().override_text_color = Some(colors.text);
+        let widgets = &mut ui.visuals_mut().widgets;
+        for visuals in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            visuals.fg_stroke.color = colors.dim;
+            visuals.bg_fill = colors.hover;
+            visuals.weak_bg_fill = colors.hover;
+            visuals.corner_radius = CornerRadius::same(7);
+            visuals.expansion = 0.0;
+        }
+        widgets.inactive.bg_stroke = Stroke::NONE;
+        widgets.hovered.bg_stroke = Stroke::new(1.0_f32, colors.dim);
+        widgets.active.bg_stroke = Stroke::new(1.0_f32, colors.accent);
+        widgets.open.bg_stroke = Stroke::new(1.0_f32, colors.line);
+
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let width = (ui.available_width() - 40.0).clamp(0.0, 560.0);
+                let mut bounds = ui.available_rect_before_wrap();
+                bounds.set_width(width);
+                let offset = (ui.available_width() - width) / 2.0;
+                ui.scope_builder(
+                    egui::UiBuilder::new().max_rect(bounds.translate(vec2(offset, 0.0))),
+                    |ui| {
+                        ui.set_width(width);
+                        self.settings_sections(ui);
+                        ui.add_space(20.0);
+                    },
+                );
+            });
+    }
+
+    fn settings_sections(&mut self, ui: &mut Ui) {
+        let colors = palette(ui.ctx());
+        settings_card(ui, "General", |ui| {
+            settings_row(ui, "Theme", None, |ui| {
                 let current = self.shot_theme.unwrap_or(self.store.settings.theme);
                 egui::ComboBox::from_id_salt("theme")
                     .selected_text(current.label())
+                    .width(120.0)
                     .show_ui(ui, |ui| {
                         for theme in Theme::ALL {
-                            if ui.selectable_label(current == theme, theme.label()).clicked() {
+                            if ui
+                                .selectable_label(current == theme, theme.label())
+                                .clicked()
+                            {
                                 self.dirty |= self.store.settings.theme != theme;
                                 self.store.settings.theme = theme;
                                 ui.ctx().request_repaint();
@@ -355,19 +404,46 @@ impl App {
                         }
                     });
             });
-            if ui.checkbox(&mut self.store.settings.launch_at_login, "Start CopyWheel at login").changed() {
+            if settings_switch(
+                ui,
+                "Start at login",
+                Some("Runs hidden in the menu bar or system tray"),
+                &mut self.store.settings.launch_at_login,
+            ) {
                 self.dirty = true;
                 self.apply_launch_at_login();
             }
-            if let Some(err) = &self.login_error {
-                ui.label(RichText::new(format!("⚠ {err}")).size(11.5).color(colors.error));
-            }
+        });
+        if let Some(err) = &self.login_error {
+            settings_note(ui, format!("⚠ {err}"), colors.error);
+        }
 
-            section(ui, "History");
-            ui.horizontal(|ui| {
-                ui.label("Items to keep");
+        settings_card(ui, "History", |ui| {
+            settings_row(ui, "Items to keep", None, |ui| {
                 let s = &mut self.store.settings;
-                if ui.add(egui::Slider::new(&mut s.history_limit, store::HISTORY_MIN..=store::HISTORY_MAX).logarithmic(true).step_by(50.0)).changed() {
+                let spacing = ui.spacing_mut();
+                spacing.slider_width = 106.0;
+                spacing.interact_size = vec2(52.0, 22.0);
+                let width = spacing.slider_width + spacing.item_spacing.x + spacing.interact_size.x;
+                if ui
+                    .allocate_ui_with_layout(
+                        vec2(width, 22.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Slider::new(
+                                    &mut s.history_limit,
+                                    store::HISTORY_MIN..=store::HISTORY_MAX,
+                                )
+                                .logarithmic(true)
+                                .step_by(50.0)
+                                .trailing_fill(true),
+                            )
+                        },
+                    )
+                    .inner
+                    .changed()
+                {
                     self.dirty = true;
                 }
             });
@@ -375,162 +451,385 @@ impl App {
                 self.store.trim();
             }
             let s = &mut self.store.settings;
-            if ui.checkbox(&mut s.skip_concealed, "Skip passwords, temporary copies, and automatically generated copies").changed() {
-                self.skip_concealed.store(s.skip_concealed, Ordering::Relaxed);
+            if settings_switch(
+                ui,
+                "Skip sensitive copies",
+                Some("Passwords, temporary copies and automatically generated copies"),
+                &mut s.skip_concealed,
+            ) {
+                self.skip_concealed
+                    .store(s.skip_concealed, Ordering::Relaxed);
                 self.dirty = true;
             }
-            ui.add_space(4.0);
-            ui.label("When copying the same item again");
+            settings_row(ui, "When copying the same item again", None, |_| {});
             let before = s.duplicates;
-            ui.radio_value(&mut s.duplicates, store::Duplicates::NotWhenOnTop, "Skip if it matches the latest item");
-            ui.radio_value(&mut s.duplicates, store::Duplicates::Never, "Skip if it’s already in history");
-            ui.radio_value(&mut s.duplicates, store::Duplicates::Allow, "Always add a new item");
+            for (label, choice) in [
+                (
+                    "Skip if it matches the latest item",
+                    store::Duplicates::NotWhenOnTop,
+                ),
+                ("Skip if it’s already in history", store::Duplicates::Never),
+                ("Always add a new item", store::Duplicates::Allow),
+            ] {
+                settings_row_with_label(ui, label, None, Sense::CLICK, |ui, clicked| {
+                    settings_radio(ui, &mut s.duplicates, choice, label, clicked);
+                });
+            }
             if s.duplicates != before {
                 self.dirty = true;
             }
-            if ui.checkbox(&mut s.move_used_to_top, "Move pasted items to the top").changed() {
-                self.dirty = true;
-            }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                let label = if self.confirm_clear { "Click again to confirm" } else { "Clear history" };
-                if ui.button(label).clicked() && self.shot.is_none() {
-                    if self.confirm_clear {
-                        self.store.clear_history();
-                        self.dirty = true;
-                    }
-                    self.confirm_clear = !self.confirm_clear;
-                }
-                ui.label(RichText::new("Favorites are kept.").size(11.5).color(colors.dim));
-            });
-
-            section(ui, "Shortcuts");
-            let mut rec = None;
-            egui::Grid::new("hotkeys").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-                let s = &mut self.store.settings;
-                ui.label("Show or hide the panel");
-                if hotkey_field(ui, &mut s.hotkey_panel, self.recording == Some(RecTarget::Panel), false) {
-                    rec = Some(RecTarget::Panel);
-                }
-                ui.end_row();
-                ui.label("Open favorites wheel");
-                if hotkey_field(ui, &mut s.hotkey_wheel, self.recording == Some(RecTarget::Wheel), false) {
-                    rec = Some(RecTarget::Wheel);
-                }
-                ui.end_row();
-                ui.label("Open favorites list");
-                if hotkey_field(ui, &mut s.hotkey_favorites, self.recording == Some(RecTarget::Favorites), false) {
-                    rec = Some(RecTarget::Favorites);
-                }
-                ui.end_row();
-            });
-            if let Some(t) = rec {
-                self.start_recording(t);
-            }
-            ui.label(
-                RichText::new(format!(
-                    "Click Change, then press the new shortcut (e.g. {}). To set a group shortcut, click its ✏ button in Favorites.",
-                    store::default_hotkey_panel()
-                ))
-                    .size(11.5)
-                    .color(colors.dim),
+            self.dirty |= settings_switch(
+                ui,
+                "Move pasted items to the top",
+                None,
+                &mut s.move_used_to_top,
             );
-            ui.horizontal(|ui| {
-                if self.hotkey_errors.is_empty() && self.hotkeys.mgr.is_some() {
-                    ui.label(RichText::new("✔ Shortcuts are active").size(11.5).color(colors.success));
-                }
-            });
-            for e in &self.hotkey_errors {
-                ui.label(RichText::new(format!("⚠ {e}")).size(11.5).color(colors.error));
-            }
+        });
 
-            section(ui, "Pasting");
+        settings_card(ui, "Shortcuts", |ui| {
+            let s = &self.store.settings;
+            let mut rec = None;
+            for (label, shortcut, target) in [
+                (
+                    "Show or hide the panel",
+                    s.hotkey_panel.as_str(),
+                    RecTarget::Panel,
+                ),
+                (
+                    "Open favorites wheel",
+                    s.hotkey_wheel.as_str(),
+                    RecTarget::Wheel,
+                ),
+                (
+                    "Open favorites list",
+                    s.hotkey_favorites.as_str(),
+                    RecTarget::Favorites,
+                ),
+            ] {
+                if settings_row(ui, label, None, |ui| {
+                    settings_hotkey(ui, shortcut, self.recording == Some(target))
+                }) {
+                    rec = Some(target);
+                }
+            }
+            if let Some(target) = rec {
+                self.start_recording(target);
+            }
+        });
+        settings_note(
+            ui,
+            format!(
+                "Click Change, then press the new shortcut (e.g. {}). To set a group shortcut, click its ✏ button in Favorites.",
+                store::default_hotkey_panel()
+            ),
+            colors.dim,
+        );
+        if self.hotkey_errors.is_empty() && self.hotkeys.mgr.is_some() {
+            settings_note(ui, "✔ Shortcuts are active", colors.success);
+        }
+        for e in &self.hotkey_errors {
+            settings_note(ui, format!("⚠ {e}"), colors.error);
+        }
+
+        settings_card(ui, "Pasting", |ui| {
             let s = &mut self.store.settings;
-            if ui.checkbox(&mut s.auto_paste, "Automatically paste into the active app").changed() {
-                self.dirty = true;
-            }
-            if ui.checkbox(&mut s.hide_on_blur, "Hide the panel when clicking outside").changed() {
-                self.dirty = true;
-            }
+            self.dirty |= settings_switch(
+                ui,
+                "Auto-paste",
+                Some("Paste into the active app after choosing an item"),
+                &mut s.auto_paste,
+            );
+            self.dirty |=
+                settings_switch(ui, "Hide when clicking outside", None, &mut s.hide_on_blur);
             #[cfg(target_os = "macos")]
             {
                 let ok = platform::accessibility_ok();
-                ui.horizontal(|ui| {
-                    if ok {
-                        ui.label(RichText::new("✔ Accessibility permission granted").size(12.0).color(colors.success));
-                    } else {
-                        let warn = "⚠ Auto-paste needs Accessibility permission";
-                        ui.label(RichText::new(warn).size(12.0).color(colors.warning));
-                        if ui.button("Grant access…").clicked() {
+                let (text, color) = if ok {
+                    ("✔ Accessibility permission granted", colors.success)
+                } else {
+                    (
+                        "⚠ Auto-paste needs Accessibility permission",
+                        colors.warning,
+                    )
+                };
+                settings_row(
+                    ui,
+                    RichText::new(text).size(11.5).color(color),
+                    None,
+                    |ui| {
+                        if !ok && ui.button("Grant access…").clicked() {
                             platform::open_accessibility_settings();
                         }
-                    }
-                });
+                    },
+                );
             }
+        });
 
-            section(ui, "Data");
-            let device = if cfg!(target_os = "macos") { "this Mac" } else { "this PC" };
-            ui.label(RichText::new(format!("Exports contain favorites in plain text. Clipboard history stays on {device}."))
-                .size(11.5).color(colors.warning));
-            ui.horizontal(|ui| {
-                if small_button(ui, "Export settings…").clicked() && self.shot.is_none() {
-                    let path = rfd::FileDialog::new()
-                        .set_title(format!("Export {} settings", crate::DISPLAY_NAME))
-                        .add_filter("JSON", &["json"])
-                        .set_file_name("copywheel-settings.json")
-                        .save_file();
-                    self.was_focused = false;
-                    ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
-                    if let Some(path) = path {
-                        self.backup_note = Some(match self.store.export_config(&path) {
-                            Ok(()) => {
-                                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-                                (true, format!("Exported {name}"))
-                            }
-                            Err(e) => (false, e),
-                        });
-                    }
+        settings_card(ui, "Data", |ui| {
+            if settings_row(ui, "Export settings", None, |ui| {
+                ui.button("Export…").clicked()
+            }) && self.shot.is_none()
+            {
+                let path = rfd::FileDialog::new()
+                    .set_title(format!("Export {} settings", crate::DISPLAY_NAME))
+                    .add_filter("JSON", &["json"])
+                    .set_file_name("copywheel-settings.json")
+                    .save_file();
+                self.was_focused = false;
+                ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
+                if let Some(path) = path {
+                    self.backup_note = Some(match self.store.export_config(&path) {
+                        Ok(()) => {
+                            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+                            (true, format!("Exported {name}"))
+                        }
+                        Err(e) => (false, e),
+                    });
                 }
-                if small_button(ui, "Import settings…").clicked() && self.shot.is_none() {
-                    let path = rfd::FileDialog::new()
-                        .set_title(format!("Import {} settings", crate::DISPLAY_NAME))
-                        .add_filter("JSON", &["json"])
-                        .pick_file();
-                    self.was_focused = false;
-                    ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
-                    if let Some(path) = path {
-                        match self.store.import_config(&path) {
-                            Ok(res) => {
-                                self.skip_concealed.store(self.store.settings.skip_concealed, Ordering::Relaxed);
-                                self.reapply_hotkeys();
-                                self.apply_launch_at_login();
-                                self.store.save();
-                                self.dirty = false;
-                                self.backup_note = Some((
-                                    true,
-                                    format!("Imported {} groups and {} favorites.", res.groups_added, res.favorites_added),
-                                ));
-                            }
-                            Err(e) => {
-                                self.backup_note = Some((false, e));
-                            }
+            }
+            if settings_row(ui, "Import settings", None, |ui| {
+                ui.button("Import…").clicked()
+            }) && self.shot.is_none()
+            {
+                let path = rfd::FileDialog::new()
+                    .set_title(format!("Import {} settings", crate::DISPLAY_NAME))
+                    .add_filter("JSON", &["json"])
+                    .pick_file();
+                self.was_focused = false;
+                ui.ctx().send_viewport_cmd(ViewportCommand::Focus);
+                if let Some(path) = path {
+                    match self.store.import_config(&path) {
+                        Ok(res) => {
+                            self.skip_concealed
+                                .store(self.store.settings.skip_concealed, Ordering::Relaxed);
+                            self.reapply_hotkeys();
+                            self.apply_launch_at_login();
+                            self.store.save();
+                            self.dirty = false;
+                            self.backup_note = Some((
+                                true,
+                                format!(
+                                    "Imported {} groups and {} favorites.",
+                                    res.groups_added, res.favorites_added
+                                ),
+                            ));
+                        }
+                        Err(e) => {
+                            self.backup_note = Some((false, e));
                         }
                     }
                 }
-            });
-            if let Some((ok, note)) = &self.backup_note {
-                let col = if *ok { colors.success } else { colors.error };
-                ui.label(RichText::new(note).size(11.5).color(col));
             }
+
             let dir = store::data_dir();
-            ui.label(RichText::new(dir.display().to_string()).size(11.5).color(colors.dim));
-            if ui.button("Open folder").clicked() && self.shot.is_none()
+            let path = dir.display().to_string();
+            if settings_row(ui, "Data folder", Some(&path), |ui| {
+                ui.button("Open folder").clicked()
+            }) && self.shot.is_none()
                 && store::create_private_dir(&dir).is_ok()
             {
                 platform::open_folder(&dir);
             }
+            let label = if self.confirm_clear {
+                "Click again to confirm"
+            } else {
+                "Clear history"
+            };
+            if settings_row(ui, "Clear history", Some("Favorites are kept."), |ui| {
+                ui.button(RichText::new(label).color(colors.danger))
+                    .clicked()
+            }) && self.shot.is_none()
+            {
+                if self.confirm_clear {
+                    self.store.clear_history();
+                    self.dirty = true;
+                }
+                self.confirm_clear = !self.confirm_clear;
+            }
+        });
+        let device = if cfg!(target_os = "macos") {
+            "this Mac"
+        } else {
+            "this PC"
+        };
+        settings_note(
+            ui,
+            format!(
+                "Exports contain favorites in plain text. Clipboard history stays on {device}."
+            ),
+            colors.warning,
+        );
+        if let Some((ok, note)) = &self.backup_note {
+            settings_note(ui, note, if *ok { colors.success } else { colors.error });
+        }
+    }
+}
+
+fn settings_card(ui: &mut Ui, title: &str, rows: impl FnOnce(&mut Ui)) {
+    let colors = palette(ui.ctx());
+    ui.add_space(18.0);
+    ui.label(RichText::new(title).font(bold(13.0)).color(colors.text));
+    ui.add_space(6.0);
+    Frame::NONE
+        .fill(colors.bg2)
+        .stroke(Stroke::new(1.0_f32, colors.line))
+        .corner_radius(CornerRadius::same(10))
+        .show(ui, rows);
+}
+
+fn settings_row<R>(
+    ui: &mut Ui,
+    label: impl Into<egui::WidgetText>,
+    help: Option<&str>,
+    control: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    settings_row_with_label(ui, label, help, Sense::hover(), |ui, _| control(ui))
+}
+
+fn settings_row_with_label<R>(
+    ui: &mut Ui,
+    label: impl Into<egui::WidgetText>,
+    help: Option<&str>,
+    label_sense: Sense,
+    control: impl FnOnce(&mut Ui, bool) -> R,
+) -> R {
+    let colors = palette(ui.ctx());
+    if ui.cursor().top() > ui.max_rect().top() {
+        let (_, line) = ui.allocate_space(vec2(ui.available_width(), 1.0));
+        ui.painter().hline(
+            line.left() + 13.0..=line.right(),
+            line.center().y,
+            Stroke::new(1.0_f32, colors.line),
+        );
+    }
+    Frame::NONE
+        .inner_margin(Margin::symmetric(13, 6))
+        .show(ui, |ui| {
+            let width = ui.available_width() * 0.63;
+            let label = label.into().into_galley(
+                ui,
+                Some(egui::TextWrapMode::Wrap),
+                width,
+                egui::TextStyle::Body,
+            );
+            let help = help.map(|text| {
+                egui::WidgetText::from(RichText::new(text).size(11.5).color(colors.dim))
+                    .into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Wrap),
+                        width,
+                        egui::TextStyle::Body,
+                    )
+            });
+            let mut text_size = label.size();
+            if let Some(help) = &help {
+                text_size.x = text_size.x.max(help.size().x);
+                text_size.y += 2.0 + help.size().y;
+            }
+            let height = text_size.y.max(28.0);
+            let label_clicked = std::cell::Cell::new(false);
+            egui::containers::Sides::new()
+                .height(height)
+                .show(
+                    ui,
+                    |ui| {
+                        let clicked = ui
+                            .allocate_ui_with_layout(
+                                text_size,
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    let label = ui.add(egui::Label::new(label).sense(label_sense));
+                                    if let Some(help) = help {
+                                        ui.add_space(2.0);
+                                        ui.label(help);
+                                    }
+                                    label.clicked()
+                                },
+                            )
+                            .inner;
+                        label_clicked.set(clicked);
+                    },
+                    |ui| {
+                        ui.set_min_height(height);
+                        control(ui, label_clicked.get())
+                    },
+                )
+                .1
+        })
+        .inner
+}
+
+fn settings_switch(ui: &mut Ui, label: &str, help: Option<&str>, value: &mut bool) -> bool {
+    settings_row_with_label(ui, label, help, Sense::CLICK, |ui, label_clicked| {
+        if label_clicked {
+            *value = !*value;
+        }
+        let mut response = toggle_switch(ui, value);
+        if label_clicked {
+            response.mark_changed();
+            response.request_focus();
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *value, label)
+        });
+        response.changed()
+    })
+}
+
+fn settings_note(ui: &mut Ui, message: impl Into<String>, color: Color32) {
+    ui.add_space(6.0);
+    ui.label(RichText::new(message).size(11.5).color(color));
+}
+
+fn settings_hotkey(ui: &mut Ui, shortcut: &str, recording: bool) -> bool {
+    let colors = palette(ui.ctx());
+    if recording {
+        Frame::NONE
+            .fill(colors.accent)
+            .corner_radius(CornerRadius::same(7))
+            .inner_margin(Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new("Press keys… (Esc cancels)")
+                        .size(12.5)
+                        .color(colors.on_accent),
+                );
+            });
+        return false;
+    }
+
+    let clicked = ui.button("Change").clicked();
+    if shortcut.is_empty() {
+        ui.label(RichText::new("None").size(12.5).color(colors.dim));
+    } else {
+        let label = shortcut.trim().parse::<HotKey>().map_or_else(
+            |_| shortcut.to_owned(),
+            |hotkey| {
+                use global_hotkey::hotkey::Modifiers as HotkeyModifiers;
+                let mods = Modifiers {
+                    mac_cmd: hotkey.mods.contains(HotkeyModifiers::META),
+                    ctrl: hotkey.mods.contains(HotkeyModifiers::CONTROL),
+                    alt: hotkey.mods.contains(HotkeyModifiers::ALT),
+                    shift: hotkey.mods.contains(HotkeyModifiers::SHIFT),
+                    ..Modifiers::NONE
+                };
+                key_label(mods, shortcut.rsplit('+').next().unwrap_or(shortcut).trim())
+            },
+        );
+        let label_width = ui.fonts(|fonts| {
+            fonts
+                .layout_no_wrap(label.clone(), FontId::proportional(10.5), colors.text)
+                .size()
+                .x
+        });
+        let (_, rect) =
+            ui.allocate_space(vec2((label_width + 20.0).min(ui.available_width()), 17.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.shrink_clip_rect(rect);
+            paint_keycap(ui, rect.right(), rect.center().y, &label);
         });
     }
+    clicked
 }
 
 #[cfg(test)]
