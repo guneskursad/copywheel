@@ -20,10 +20,21 @@ pub(super) enum Skin {
     Bolted,
     Neon,
     Glass,
+    Pads,
+    Watermelon,
+    Mandarin,
+}
+
+impl Skin {
+    pub(super) fn has_name_pill(self) -> bool {
+        matches!(self, Self::Pads | Self::Watermelon | Self::Mandarin)
+    }
 }
 
 pub(super) struct Palette {
     pub skin: Skin,
+    pub corner_screws: bool,
+    pub pad_gradient: Option<(Color32, Color32)>,
     pub dark_mode: bool,
     pub bg: Color32,
     pub bg2: Color32,
@@ -61,12 +72,14 @@ pub(super) struct Palette {
     widget_line: Color32,
 }
 
-const fn hex(rgb: u32) -> Color32 {
+pub(super) const fn hex(rgb: u32) -> Color32 {
     Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
 const LIGHT: Palette = Palette {
     skin: Skin::Flat,
+    corner_screws: false,
+    pad_gradient: None,
     dark_mode: false,
     bg: hex(0xF5F6F8),
     bg2: Color32::WHITE,
@@ -107,6 +120,8 @@ const LIGHT: Palette = Palette {
 const DARK_SHADOW: Color32 = Color32::from_black_alpha(90);
 const DARK: Palette = Palette {
     skin: Skin::Flat,
+    corner_screws: false,
+    pad_gradient: None,
     dark_mode: true,
     bg: hex(0x1C1D21),
     bg2: hex(0x26272C),
@@ -162,6 +177,7 @@ const MACHINED: Palette = {
     let accent = hex(0xFF7A1A);
     Palette {
         skin: Skin::Machined,
+        corner_screws: true,
         bg: hex(0x1D2026),
         bg2: hex(0x262A31),
         line: hex(0x3A3F48),
@@ -197,6 +213,7 @@ const BOLTED: Palette = {
     let on_accent = hex(0x1A0B02);
     Palette {
         skin: Skin::Bolted,
+        corner_screws: true,
         bg: hex(0x1A1B1E),
         bg2: hex(0x2A2B2F),
         line: hex(0x44464C),
@@ -397,6 +414,231 @@ const MIDNIGHT: Palette = {
     }
 };
 
+const PORCELAIN: Palette = {
+    let accent = hex(0xFF5A1F);
+    let on_accent = Color32::WHITE;
+    let line = hex(0xE2E4EA);
+    let hover = hex(0xECEEF2);
+    Palette {
+        skin: Skin::Pads,
+        bg: hex(0xF3F4F7),
+        bg2: Color32::WHITE,
+        line,
+        text: hex(0x15161A),
+        dim: hex(0x6B6F7A),
+        accent,
+        accent_soft: soft_accent(accent, 30),
+        on_accent,
+        hover,
+        keycap_bg: hover,
+        sector_fill: hex(0xFAFAFC),
+        sector_line: TRANSPARENT,
+        sector_track: hex(0xE7E9EF),
+        wheel_disc: Color32::WHITE,
+        sector_selected_text: on_accent,
+        sector_selected_opacity: 1.0,
+        list_bg: hex(0xF7F8FA),
+        list_line: line,
+        row_bg: Color32::WHITE,
+        row_line: line,
+        row_hover: hover,
+        command_bg: hex(0xECEEF2),
+        command_text: hex(0x15161A),
+        wheel_action_hover: accent,
+        widget_hover: hover,
+        widget_line: line,
+        ..LIGHT
+    }
+};
+
+const AMBER: Palette = {
+    let accent = hex(0xFF8A1F);
+    let on_accent = hex(0x1F0F00);
+    let line = hex(0x3D3428);
+    let hover = hex(0x362E23);
+    Palette {
+        skin: Skin::Pads,
+        corner_screws: true,
+        bg: hex(0x1E1A15),
+        bg2: hex(0x28231C),
+        line,
+        text: hex(0xF0E2C8),
+        dim: hex(0xA8977A),
+        accent,
+        accent_soft: soft_accent(accent, 46),
+        on_accent,
+        hover,
+        keycap_bg: hover,
+        sector_fill: hex(0x2E2820),
+        sector_line: TRANSPARENT,
+        sector_track: hex(0x17140F),
+        wheel_disc: hex(0x16130F),
+        sector_selected_text: on_accent,
+        sector_selected_opacity: 1.0,
+        list_bg: hex(0x241F18),
+        list_line: line,
+        row_bg: hex(0x2C261E),
+        row_line: line,
+        row_hover: hover,
+        command_bg: hex(0x15120E),
+        command_text: hex(0xF5C26B),
+        wheel_action_hover: accent,
+        widget_hover: hover,
+        widget_line: line,
+        ..DARK
+    }
+};
+
+const FROST: Palette = {
+    let accent = hex(0x7FD4E8);
+    let on_accent = hex(0x0B2530);
+    let line = hex(0x4A5568);
+    let hover = hex(0x424D60);
+    Palette {
+        skin: Skin::Pads,
+        bg: hex(0x2B3340),
+        bg2: hex(0x333C4B),
+        line,
+        text: hex(0xECEFF4),
+        dim: hex(0xA9B4C6),
+        accent,
+        accent_soft: soft_accent(accent, 46),
+        on_accent,
+        hover,
+        keycap_bg: hover,
+        sector_fill: hex(0x3A4456),
+        sector_line: TRANSPARENT,
+        sector_track: hex(0x242C38),
+        wheel_disc: hex(0x232A35),
+        sector_selected_text: on_accent,
+        sector_selected_opacity: 1.0,
+        list_bg: hex(0x2F3745),
+        list_line: line,
+        row_bg: hex(0x384152),
+        row_line: line,
+        row_hover: hover,
+        command_bg: hex(0x202732),
+        command_text: hex(0x88C0D0),
+        wheel_action_hover: accent,
+        widget_hover: hover,
+        widget_line: line,
+        ..DARK
+    }
+};
+
+const VIOLET: Palette = {
+    let accent = hex(0xB565F2);
+    let on_accent = Color32::WHITE;
+    let line = hex(0x3A3350);
+    let hover = hex(0x342D45);
+    Palette {
+        skin: Skin::Pads,
+        corner_screws: true,
+        pad_gradient: Some((hex(0x9B5CF6), hex(0xF25CC0))),
+        bg: hex(0x1C1826),
+        bg2: hex(0x241F31),
+        line,
+        text: hex(0xF0ECFA),
+        dim: hex(0xA59CBD),
+        accent,
+        accent_soft: soft_accent(accent, 46),
+        on_accent,
+        hover,
+        keycap_bg: hover,
+        sector_fill: hex(0x2A2438),
+        sector_line: TRANSPARENT,
+        sector_track: hex(0x171320),
+        wheel_disc: hex(0x161320),
+        sector_selected_text: on_accent,
+        sector_selected_opacity: 1.0,
+        list_bg: hex(0x201B2C),
+        list_line: line,
+        row_bg: hex(0x2A2438),
+        row_line: line,
+        row_hover: hover,
+        command_bg: hex(0x120F1A),
+        command_text: hex(0x7EF29A),
+        wheel_action_hover: accent,
+        widget_hover: hover,
+        widget_line: line,
+        ..DARK
+    }
+};
+
+const WATERMELON: Palette = {
+    let accent = hex(0xEE3F58);
+    let on_accent = Color32::WHITE;
+    let line = hex(0xF4D9DC);
+    let hover = hex(0xFFF0F1);
+    Palette {
+        skin: Skin::Watermelon,
+        bg: hex(0xFFF6F5),
+        bg2: Color32::WHITE,
+        line,
+        text: hex(0x2A1215),
+        dim: hex(0x7A5A5E),
+        accent,
+        accent_soft: soft_accent(accent, 30),
+        on_accent,
+        hover,
+        keycap_bg: hover,
+        sector_fill: hex(0xFFE1E5),
+        sector_line: TRANSPARENT,
+        sector_track: Color32::WHITE,
+        wheel_disc: hex(0xF3FBEA),
+        sector_selected_text: on_accent,
+        sector_selected_opacity: 1.0,
+        list_bg: hex(0xFFF0F1),
+        list_line: line,
+        row_bg: Color32::WHITE,
+        row_line: line,
+        row_hover: hover,
+        command_bg: hex(0x2A1215),
+        command_text: hex(0xFFF6F5),
+        wheel_action_hover: accent,
+        widget_hover: hover,
+        widget_line: line,
+        ..LIGHT
+    }
+};
+
+const MANDARIN: Palette = {
+    let accent = hex(0xFF8A1F);
+    let on_accent = hex(0x2B1300);
+    let line = hex(0xF6DEBE);
+    let hover = hex(0xFFF0DC);
+    Palette {
+        skin: Skin::Mandarin,
+        bg: hex(0xFFF8EF),
+        bg2: Color32::WHITE,
+        line,
+        text: hex(0x2B1A0E),
+        dim: hex(0x7A644F),
+        accent,
+        accent_soft: soft_accent(accent, 30),
+        on_accent,
+        hover,
+        keycap_bg: hover,
+        sector_fill: hex(0xFFE0B8),
+        sector_line: TRANSPARENT,
+        sector_track: hex(0xFFF3DF),
+        wheel_disc: hex(0xFFF3DF),
+        sector_selected_text: on_accent,
+        sector_selected_opacity: 1.0,
+        list_bg: hex(0xFFF3E4),
+        list_line: line,
+        row_bg: Color32::WHITE,
+        row_line: line,
+        row_hover: hover,
+        command_bg: hex(0x2B1A0E),
+        command_text: hex(0xFFF8EF),
+        wheel_action_hover: accent,
+        widget_hover: hover,
+        widget_line: line,
+        ..LIGHT
+    }
+};
+
 const ACTIVE_THEME: &str = "copywheel_theme";
 
 fn custom_palette(theme: Theme) -> Option<&'static Palette> {
@@ -409,6 +651,12 @@ fn custom_palette(theme: Theme) -> Option<&'static Palette> {
         Theme::Cloud => &CLOUD,
         Theme::Lavender => &LAVENDER,
         Theme::Midnight => &MIDNIGHT,
+        Theme::Porcelain => &PORCELAIN,
+        Theme::Amber => &AMBER,
+        Theme::Frost => &FROST,
+        Theme::Violet => &VIOLET,
+        Theme::Watermelon => &WATERMELON,
+        Theme::Mandarin => &MANDARIN,
     })
 }
 

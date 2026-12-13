@@ -128,6 +128,7 @@ pub enum Duplicates {
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     #[default]
+    Porcelain,
     System,
     Light,
     Dark,
@@ -138,10 +139,16 @@ pub enum Theme {
     Cloud,
     Lavender,
     Midnight,
+    Amber,
+    Frost,
+    Violet,
+    Watermelon,
+    Mandarin,
 }
 
 impl Theme {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 16] = [
+        Self::Porcelain,
         Self::System,
         Self::Light,
         Self::Dark,
@@ -152,10 +159,16 @@ impl Theme {
         Self::Cloud,
         Self::Lavender,
         Self::Midnight,
+        Self::Amber,
+        Self::Frost,
+        Self::Violet,
+        Self::Watermelon,
+        Self::Mandarin,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
+            Self::Porcelain => "Porcelain",
             Self::System => "System",
             Self::Light => "Light",
             Self::Dark => "Dark",
@@ -166,6 +179,11 @@ impl Theme {
             Self::Cloud => "Cloud",
             Self::Lavender => "Lavender",
             Self::Midnight => "Midnight",
+            Self::Amber => "Amber",
+            Self::Frost => "Frost",
+            Self::Violet => "Violet",
+            Self::Watermelon => "Watermelon",
+            Self::Mandarin => "Mandarin",
         }
     }
 
@@ -178,7 +196,10 @@ impl Theme {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer)?;
-        Ok(value.as_str().and_then(Self::from_name).unwrap_or_default())
+        Ok(value
+            .as_str()
+            .and_then(Self::from_name)
+            .unwrap_or(Self::System))
     }
 }
 
@@ -1589,13 +1610,13 @@ mod tests {
     }
 
     #[test]
-    fn legacy_data_without_theme_defaults_to_system() {
+    fn legacy_data_without_theme_defaults_to_porcelain() {
         let saved: Store = serde_json::from_str(r#"{"settings":{"history_limit":750}}"#).unwrap();
         assert_eq!(saved.settings.history_limit, 750);
-        assert_eq!(saved.settings.theme, Theme::System);
+        assert_eq!(saved.settings.theme, Theme::Porcelain);
         assert_eq!(
             serde_json::to_value(&saved.settings).unwrap()["theme"],
-            "system"
+            "porcelain"
         );
     }
 
@@ -1606,6 +1627,12 @@ mod tests {
             ("light", Theme::Light),
             ("dark", Theme::Dark),
             ("neon", Theme::Neon),
+            ("porcelain", Theme::Porcelain),
+            ("amber", Theme::Amber),
+            ("frost", Theme::Frost),
+            ("violet", Theme::Violet),
+            ("watermelon", Theme::Watermelon),
+            ("mandarin", Theme::Mandarin),
             ("future", Theme::System),
         ] {
             let saved: Store = serde_json::from_value(serde_json::json!({

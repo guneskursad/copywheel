@@ -1,7 +1,7 @@
 //! Drawing the wheel and its search and command card.
 
 use super::shapes::*;
-use super::theme::{Palette, Skin};
+use super::theme::{Palette, Skin, hex};
 use super::wheel::{SCROLL_TO_ROW, SHORTCUT_NUMBERS, SegAction, Src, shortcut_digit};
 use super::*;
 
@@ -27,6 +27,15 @@ const BADGE_INSET: f32 = 11.0;
 const BADGE_SIDE_CLEARANCE: f32 = 16.0;
 const CENTER_ARC_HALF_SPAN: f32 = 35.0 * PI / 180.0;
 const SELECTION_SECONDS: f64 = 0.120;
+const FRUIT_PEEL_WIDTH: f32 = 10.0;
+const FRUIT_PITH_WIDTH: f32 = 4.0;
+const RIND: Color32 = hex(0x2E8B57);
+const RIND_STRIPE: Color32 = hex(0x6CCB8A);
+const PALE_RIND: Color32 = hex(0xEAF7DC);
+const SEED: Color32 = hex(0x2A1215);
+const PEEL: Color32 = hex(0xFF9A2E);
+const PORE: Color32 = hex(0xF07C10);
+const LEAF: Color32 = hex(0x4CAF50);
 
 #[derive(Clone, Copy)]
 struct SelectionMotion {
@@ -150,6 +159,156 @@ fn machined_rim(
         arc_points(center, radius - 2.0, angle - half_span..=angle + half_span),
         Stroke::new(4.0_f32, colors.accent.gamma_multiply(alpha)),
     ));
+}
+
+fn paint_pad_tray(painter: &egui::Painter, center: Pos2, radius: f32, colors: &Palette) {
+    let shadow = egui::epaint::Shadow {
+        offset: [0, 4],
+        blur: 14,
+        spread: 0,
+        color: colors.card_shadow,
+    };
+    painter.add(shadow.as_shape(
+        Rect::from_center_size(center, vec2(radius * 2.0, radius * 2.0)),
+        CornerRadius::same(radius.round() as u8),
+    ));
+    painter.circle_filled(center, radius, colors.sector_track);
+}
+
+fn paint_fruit_rim(painter: &egui::Painter, center: Pos2, radius: f32, colors: &Palette) {
+    let watermelon = colors.skin == Skin::Watermelon;
+    let middle = radius - FRUIT_PEEL_WIDTH / 2.0;
+    let pith = radius - FRUIT_PEEL_WIDTH;
+    painter.circle_filled(center, radius, if watermelon { RIND } else { PEEL });
+    painter.circle_filled(
+        center,
+        pith,
+        if watermelon {
+            PALE_RIND
+        } else {
+            colors.wheel_disc
+        },
+    );
+    painter.circle_filled(center, pith - FRUIT_PITH_WIDTH, colors.sector_track);
+    if watermelon {
+        for i in 0..24 {
+            let angle = i as f32 * TAU / 24.0;
+            painter.add(egui::Shape::line(
+                arc_points(center, middle, angle - 0.052..=angle + 0.052),
+                Stroke::new(5.0_f32, RIND_STRIPE),
+            ));
+        }
+    } else {
+        for i in 0..180_u32 {
+            let hash = (i ^ (i >> 3)).wrapping_mul(0x9E37_79B9).rotate_left(13);
+            let angle = (i as f32 + (hash & 255) as f32 / 255.0) * TAU / 180.0;
+            let r = middle + ((hash >> 8 & 255) as f32 / 255.0 - 0.5) * 7.0;
+            let dot = 0.8 + (hash >> 16 & 255) as f32 / 255.0 * 0.4;
+            painter.circle_filled(center + egui::Vec2::angled(angle) * r, dot, PORE);
+        }
+    }
+}
+
+fn paint_mandarin_leaf(painter: &egui::Painter, center: Pos2, radius: f32) {
+    let leaf_center = center - vec2(0.0, radius - 1.0);
+    let axis = egui::Vec2::angled(-0.5);
+    let across = vec2(-axis.y, axis.x);
+    let points = (0..16)
+        .map(|i| {
+            let angle = i as f32 * TAU / 16.0;
+            leaf_center + axis * (7.0 * angle.cos()) + across * (4.0 * angle.sin())
+        })
+        .collect();
+    painter.add(egui::Shape::convex_polygon(points, LEAF, Stroke::NONE));
+}
+
+fn paint_seeds(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    mid: f32,
+    step: f32,
+    strength: f32,
+) {
+    let offset = (0.19 * step).min(0.24);
+    for angle in [mid - offset, mid + offset] {
+        let outward = egui::Vec2::angled(angle);
+        let across = vec2(-outward.y, outward.x);
+        let seed = [
+            (3.5, 0.0),
+            (0.2, 1.25),
+            (-1.1, 1.5),
+            (-2.2, 1.05),
+            (-2.5, 0.0),
+            (-2.2, -1.05),
+            (-1.1, -1.5),
+            (0.2, -1.25),
+        ];
+        let points = seed
+            .map(|(along, across_seed)| center + outward * (radius + along) + across * across_seed);
+        painter.add(egui::Shape::convex_polygon(
+            points.to_vec(),
+            SEED.gamma_multiply(egui::lerp(1.0..=0.70, strength)),
+            Stroke::NONE,
+        ));
+    }
+}
+
+fn paint_pad_fill(painter: &egui::Painter, pad: &Sector, colors: &Palette, strength: f32) {
+    if let Some((top, bottom)) = colors.pad_gradient {
+        pad.fill_vertical(
+            painter,
+            mix(colors.sector_fill, top, strength),
+            mix(colors.sector_fill, bottom, strength),
+        );
+    } else {
+        pad.fill(painter, mix(colors.sector_fill, colors.accent, strength));
+    }
+}
+
+fn paint_name_pill(painter: &egui::Painter, label: Rect, colors: &Palette, alpha: f32) {
+    let pill = label.expand2(vec2(10.0, 2.0));
+    let radius = CornerRadius::same((pill.height() / 2.0).round() as u8);
+    let shadow = egui::epaint::Shadow {
+        offset: [0, 2],
+        blur: 5,
+        spread: 0,
+        color: colors.card_shadow.gamma_multiply(alpha),
+    };
+    painter.add(shadow.as_shape(pill, radius));
+    painter.rect(
+        pill,
+        radius,
+        colors.bg2.gamma_multiply(alpha),
+        Stroke::new(1.0_f32, colors.line.gamma_multiply(alpha)),
+        StrokeKind::Inside,
+    );
+}
+
+fn pad_text_color(colors: &Palette, strength: f32, alpha: f32) -> (Color32, bool) {
+    let selected = strength >= 0.5;
+    let text = if selected {
+        colors.on_accent
+    } else {
+        colors.text
+    };
+    (
+        text.gamma_multiply(alpha),
+        selected && text == Color32::WHITE,
+    )
+}
+
+fn paint_pad_text_edge(painter: &egui::Painter, pos: Pos2, label: &Arc<egui::Galley>, alpha: f32) {
+    // Keep white text distinct against the bright selected fills.
+    let edge = Color32::from_black_alpha(165).gamma_multiply(alpha);
+    for offset in [
+        vec2(-0.7, 0.0),
+        vec2(0.7, 0.0),
+        vec2(0.0, -0.7),
+        vec2(0.0, 0.7),
+    ] {
+        painter.galley_with_override_text_color(pos + offset, label.clone(), edge);
+    }
 }
 
 impl App {
@@ -289,120 +448,210 @@ impl App {
                 let frame_radius = r_out - FRAME_INSET;
                 let outer = r_out - SECTOR_INSET;
                 let inner = r_in + TRACK_OUTSET;
+                let name_pill = colors.skin.has_name_pill();
                 let gap = match colors.skin {
                     Skin::Machined => 0.0,
                     Skin::Bolted => 6.0,
                     Skin::Glass => 5.0,
                     Skin::Flat | Skin::Neon => SECTOR_GAP,
+                    Skin::Pads => 7.0,
+                    Skin::Watermelon => 3.0,
+                    Skin::Mandarin => 5.0,
                 };
-                let frame_line = colors.line.gamma_multiply(0.70 * alpha);
-                painter.circle_filled(c, frame_radius, colors.bg.gamma_multiply(alpha));
-                painter.circle_stroke(c, r_out, Stroke::new(1.0_f32, frame_line));
-                if colors.skin != Skin::Neon {
-                    painter.circle_stroke(c, frame_radius, Stroke::new(1.0_f32, frame_line));
-                }
-                if colors.skin == Skin::Flat {
-                    for i in -4..=4 {
-                        let d = egui::Vec2::angled(-PI / 2.0 + i as f32 * PI / 16.0);
-                        painter.line_segment(
-                            [c + d * (r_out + 3.0), c + d * (r_out + 9.0)],
-                            Stroke::new(1.0_f32, colors.line.gamma_multiply(alpha)),
-                        );
+                let mut skin_painter = painter.clone();
+                skin_painter.multiply_opacity(alpha);
+                match colors.skin {
+                    Skin::Pads => paint_pad_tray(&skin_painter, c, r_out, colors),
+                    Skin::Watermelon | Skin::Mandarin => {
+                        paint_fruit_rim(&skin_painter, c, r_out, colors);
                     }
-                }
-                if matches!(colors.skin, Skin::Flat | Skin::Neon) {
-                    let dot_opacity = if colors.skin == Skin::Neon { 1.0 } else { 0.65 };
-                    for i in 0..n {
-                        let boundary = mid_of(i) + step / 2.0;
-                        painter.circle_filled(
-                            c + egui::Vec2::angled(boundary) * r_out,
-                            1.5,
-                            colors.accent.gamma_multiply(dot_opacity * alpha),
-                        );
-                    }
-                    painter.circle_filled(
-                        c + vec2(0.0, r_out),
-                        2.5,
-                        colors.accent.gamma_multiply(alpha),
-                    );
-                }
-                if colors.skin == Skin::Machined {
-                    machined_rim(&painter, c, r_out, step, angle, colors, alpha);
-                }
+                    _ => {
+                        let frame_line = colors.line.gamma_multiply(0.70 * alpha);
+                        painter.circle_filled(c, frame_radius, colors.bg.gamma_multiply(alpha));
+                        painter.circle_stroke(c, r_out, Stroke::new(1.0_f32, frame_line));
+                        if colors.skin != Skin::Neon {
+                            painter.circle_stroke(
+                                c,
+                                frame_radius,
+                                Stroke::new(1.0_f32, frame_line),
+                            );
+                        }
+                        if colors.skin == Skin::Flat {
+                            for i in -4..=4 {
+                                let d = egui::Vec2::angled(-PI / 2.0 + i as f32 * PI / 16.0);
+                                painter.line_segment(
+                                    [c + d * (r_out + 3.0), c + d * (r_out + 9.0)],
+                                    Stroke::new(1.0_f32, colors.line.gamma_multiply(alpha)),
+                                );
+                            }
+                        }
+                        if matches!(colors.skin, Skin::Flat | Skin::Neon) {
+                            let dot_opacity = if colors.skin == Skin::Neon { 1.0 } else { 0.65 };
+                            for i in 0..n {
+                                let boundary = mid_of(i) + step / 2.0;
+                                painter.circle_filled(
+                                    c + egui::Vec2::angled(boundary) * r_out,
+                                    1.5,
+                                    colors.accent.gamma_multiply(dot_opacity * alpha),
+                                );
+                            }
+                            painter.circle_filled(
+                                c + vec2(0.0, r_out),
+                                2.5,
+                                colors.accent.gamma_multiply(alpha),
+                            );
+                        }
+                        if colors.skin == Skin::Machined {
+                            machined_rim(&painter, c, r_out, step, angle, colors, alpha);
+                        }
 
-                let track_width = TRACK_OUTSET - TRACK_INSET;
-                painter.circle_stroke(
-                    c,
-                    inner - track_width / 2.0,
-                    Stroke::new(track_width, colors.sector_track.gamma_multiply(alpha)),
-                );
+                        let track_width = TRACK_OUTSET - TRACK_INSET;
+                        painter.circle_stroke(
+                            c,
+                            inner - track_width / 2.0,
+                            Stroke::new(track_width, colors.sector_track.gamma_multiply(alpha)),
+                        );
+                    }
+                }
                 let angles = |i| {
                     let mid = mid_of(i);
                     mid - step / 2.0..=mid + step / 2.0
                 };
-                let sectors: Vec<_> = (0..n)
-                    .map(|i| Sector::new(c, inner, outer, angles(i), gap))
-                    .collect();
-                let (outline, highlight) = match colors.skin {
-                    Skin::Bolted => (colors.sector_track, 0.12),
-                    Skin::Glass => (colors.sector_line, 0.22),
-                    _ => (colors.sector_line, 0.0),
-                };
-                for (i, sector) in sectors.iter().enumerate() {
-                    let base = if colors.skin == Skin::Flat && hover_idx == Some(i) && i != sel {
-                        colors.hover
+                if name_pill {
+                    let pad_inner = r_in + gap / 2.0;
+                    let pad_outer = if colors.skin == Skin::Pads {
+                        frame_radius
                     } else {
-                        colors.sector_fill
+                        r_out - FRUIT_PEEL_WIDTH - FRUIT_PITH_WIDTH + gap / 2.0
                     };
-                    let fill = mix(
-                        base,
-                        colors.accent,
-                        colors.sector_selected_opacity * strengths[i],
-                    );
-                    sector.fill(&painter, fill.gamma_multiply(alpha));
-                    if outline != Color32::TRANSPARENT {
-                        sector.stroke(
-                            &painter,
-                            Stroke::new(1.0_f32, outline.gamma_multiply(alpha)),
-                        );
+                    let pads: Vec<_> = (0..n)
+                        .map(|i| Sector::rounded(c, pad_inner, pad_outer, angles(i), gap))
+                        .collect();
+                    if colors.skin == Skin::Pads {
+                        for (i, pad) in pads.iter().enumerate() {
+                            if colors.dark_mode {
+                                if strengths[i] > 0.0 {
+                                    pad.soft_edge(
+                                        &skin_painter,
+                                        egui::Vec2::ZERO,
+                                        5.0,
+                                        colors.accent.gamma_multiply(0.25 * strengths[i]),
+                                    );
+                                }
+                            } else {
+                                pad.soft_edge(
+                                    &skin_painter,
+                                    vec2(0.0, 2.0),
+                                    3.0,
+                                    colors.segment_shadow,
+                                );
+                            }
+                        }
                     }
-                    if highlight > 0.0 {
-                        Sector::new(c, inner + 1.0, outer - 1.0, angles(i), gap + 2.0).stroke(
-                            &painter,
-                            Stroke::new(1.0_f32, with_alpha(Color32::WHITE, highlight * alpha)),
-                        );
+                    for (i, pad) in pads.iter().enumerate() {
+                        paint_pad_fill(&skin_painter, pad, colors, strengths[i]);
+                        match colors.skin {
+                            Skin::Pads => {
+                                let opacity = if colors.dark_mode { 0.10 } else { 0.60 };
+                                pad.highlight(
+                                    &skin_painter,
+                                    c,
+                                    Color32::WHITE.gamma_multiply(opacity),
+                                );
+                            }
+                            Skin::Watermelon => {
+                                let seed_radius = egui::lerp(
+                                    pad_inner + gap / 2.0..=pad_outer - gap / 2.0,
+                                    1.0 / 3.0,
+                                );
+                                paint_seeds(
+                                    &skin_painter,
+                                    c,
+                                    seed_radius,
+                                    mid_of(i),
+                                    step,
+                                    strengths[i],
+                                );
+                            }
+                            Skin::Mandarin => {
+                                pad.highlight(
+                                    &skin_painter,
+                                    c,
+                                    Color32::WHITE.gamma_multiply(0.45),
+                                );
+                            }
+                            _ => unreachable!("name pill skins draw rounded pads"),
+                        }
                     }
-                }
-                if matches!(colors.skin, Skin::Flat | Skin::Neon) {
-                    for (sector, strength) in sectors.iter().zip(strengths) {
-                        if strength > 0.0 {
-                            sector.glow(
+                    if colors.skin == Skin::Mandarin {
+                        paint_mandarin_leaf(&skin_painter, c, r_out);
+                    }
+                } else {
+                    let sectors: Vec<_> = (0..n)
+                        .map(|i| Sector::new(c, inner, outer, angles(i), gap))
+                        .collect();
+                    let (outline, highlight) = match colors.skin {
+                        Skin::Bolted => (colors.sector_track, 0.12),
+                        Skin::Glass => (colors.sector_line, 0.22),
+                        _ => (colors.sector_line, 0.0),
+                    };
+                    for (i, sector) in sectors.iter().enumerate() {
+                        let base = if colors.skin == Skin::Flat && hover_idx == Some(i) && i != sel
+                        {
+                            colors.hover
+                        } else {
+                            colors.sector_fill
+                        };
+                        let fill = mix(
+                            base,
+                            colors.accent,
+                            colors.sector_selected_opacity * strengths[i],
+                        );
+                        sector.fill(&painter, fill.gamma_multiply(alpha));
+                        if outline != Color32::TRANSPARENT {
+                            sector.stroke(
                                 &painter,
-                                colors.accent,
-                                alpha * strength,
-                                colors.skin == Skin::Neon,
+                                Stroke::new(1.0_f32, outline.gamma_multiply(alpha)),
+                            );
+                        }
+                        if highlight > 0.0 {
+                            Sector::new(c, inner + 1.0, outer - 1.0, angles(i), gap + 2.0).stroke(
+                                &painter,
+                                Stroke::new(1.0_f32, with_alpha(Color32::WHITE, highlight * alpha)),
                             );
                         }
                     }
-                }
-                if colors.skin == Skin::Bolted {
-                    let mut metal = painter.clone();
-                    metal.multiply_opacity(alpha);
-                    for i in 0..8 {
-                        let d = egui::Vec2::angled(i as f32 * TAU / 8.0);
-                        paint_screw(&metal, c + d * (r_out - 12.0), 3.2, colors);
+                    if matches!(colors.skin, Skin::Flat | Skin::Neon) {
+                        for (sector, strength) in sectors.iter().zip(strengths) {
+                            if strength > 0.0 {
+                                sector.glow(
+                                    &painter,
+                                    colors.accent,
+                                    alpha * strength,
+                                    colors.skin == Skin::Neon,
+                                );
+                            }
+                        }
                     }
-                    for i in 0..n {
-                        let d = egui::Vec2::angled(mid_of(i));
-                        paint_screw(&metal, c + d * (outer - 8.0), 2.4, colors);
+                    if colors.skin == Skin::Bolted {
+                        let mut metal = painter.clone();
+                        metal.multiply_opacity(alpha);
+                        for i in 0..8 {
+                            let d = egui::Vec2::angled(i as f32 * TAU / 8.0);
+                            paint_screw(&metal, c + d * (r_out - 12.0), 3.2, colors);
+                        }
+                        for i in 0..n {
+                            let d = egui::Vec2::angled(mid_of(i));
+                            paint_screw(&metal, c + d * (outer - 8.0), 2.4, colors);
+                        }
+                        let radius = outer - 15.0;
+                        let led = mid_of(sel) - step / 2.0 + (14.0 / radius).asin();
+                        metal.circle_filled(
+                            c + egui::Vec2::angled(led) * radius,
+                            2.4,
+                            Color32::from_rgb(0xFF, 0xD3, 0x4D),
+                        );
                     }
-                    let radius = outer - 15.0;
-                    let led = mid_of(sel) - step / 2.0 + (14.0 / radius).asin();
-                    metal.circle_filled(
-                        c + egui::Vec2::angled(led) * radius,
-                        2.4,
-                        Color32::from_rgb(0xFF, 0xD3, 0x4D),
-                    );
                 }
 
                 let badge_radius = outer - BADGE_INSET;
@@ -417,18 +666,35 @@ impl App {
                         let angle = mid_of(i) + step / 2.0 - badge_side_angle;
                         let center = c + egui::Vec2::angled(angle) * badge_radius;
                         let strength = strengths[i];
-                        let color = if show_shortcuts {
-                            colors.text.gamma_multiply(alpha)
+                        let (color, edge) = if name_pill {
+                            if show_shortcuts || strength >= 0.5 {
+                                pad_text_color(colors, strength, alpha)
+                            } else {
+                                (
+                                    mix(colors.dim, colors.text, strength).gamma_multiply(alpha),
+                                    false,
+                                )
+                            }
+                        } else if show_shortcuts {
+                            (colors.text.gamma_multiply(alpha), false)
                         } else {
-                            mix(colors.text, colors.accent, strength)
-                                .gamma_multiply(alpha * egui::lerp(0.35..=1.0, strength))
+                            (
+                                mix(colors.text, colors.accent, strength)
+                                    .gamma_multiply(alpha * egui::lerp(0.35..=1.0, strength)),
+                                false,
+                            )
                         };
                         let galley = painter.layout_no_wrap(
                             shortcut_digit(i).to_string(),
                             FontId::proportional(12.0),
                             color,
                         );
-                        Some((Rect::from_center_size(center, galley.size()), galley, color))
+                        Some((
+                            Rect::from_center_size(center, galley.size()),
+                            galley,
+                            color,
+                            edge,
+                        ))
                     })
                     .collect();
 
@@ -447,7 +713,7 @@ impl App {
                     let half_height = half_height + padding.y;
                     let mut width =
                         sector_label_width(offset, half_height, inner, outer, mid, step, gap);
-                    for (badge, _, _) in badges.iter().flatten() {
+                    for (badge, _, _, _) in badges.iter().flatten() {
                         let badge = badge.expand(2.0);
                         if center.y + half_height > badge.top()
                             && center.y - half_height < badge.bottom()
@@ -457,22 +723,36 @@ impl App {
                         }
                     }
                     let base_opacity = if hover_idx == Some(i) { 1.0 } else { 0.85 };
-                    let color = if pill {
-                        colors.on_accent.gamma_multiply(alpha)
+                    let (color, edge) = if name_pill {
+                        pad_text_color(colors, strengths[i], alpha)
+                    } else if pill {
+                        (colors.on_accent.gamma_multiply(alpha), false)
                     } else {
-                        mix(colors.text, colors.sector_selected_text, strengths[i])
-                            .gamma_multiply(alpha * egui::lerp(base_opacity..=1.0, strengths[i]))
+                        (
+                            mix(colors.text, colors.sector_selected_text, strengths[i])
+                                .gamma_multiply(
+                                    alpha * egui::lerp(base_opacity..=1.0, strengths[i]),
+                                ),
+                            false,
+                        )
+                    };
+                    let uppercase;
+                    let text = if colors.skin == Skin::Pads {
+                        uppercase = seg.label.to_uppercase();
+                        &uppercase
+                    } else {
+                        &seg.label
                     };
                     let label = elided(
                         ui,
-                        &seg.label,
+                        text,
                         label_font.clone(),
                         color,
                         (width - 4.0 - 2.0 * padding.x).max(0.0),
                         1,
                     );
                     let label_rect = Rect::from_center_size(center, label.size());
-                    if badges.iter().flatten().any(|(badge, _, _)| {
+                    if badges.iter().flatten().any(|(badge, _, _, _)| {
                         badge.expand(1.0).intersects(label_rect.expand2(padding))
                     }) {
                         continue;
@@ -485,6 +765,9 @@ impl App {
                         );
                     }
                     let pos = label_rect.min;
+                    if edge {
+                        paint_pad_text_edge(&painter, pos, &label, alpha);
+                    }
                     painter.galley(pos, label.clone(), color);
                     // The bundled proportional face has one weight. Offset a second pass for emphasis.
                     painter.galley_with_override_text_color(
@@ -493,13 +776,17 @@ impl App {
                         color.gamma_multiply(egui::lerp(0.25..=0.85, strengths[i])),
                     );
                 }
-                for (rect, badge, color) in badges.into_iter().flatten() {
+                for (rect, badge, color, edge) in badges.into_iter().flatten() {
+                    if edge {
+                        paint_pad_text_edge(&painter, rect.min, &badge, alpha);
+                    }
                     painter.galley(rect.min, badge, color);
                 }
 
                 let disc_edge = match colors.skin {
                     Skin::Bolted => colors.sector_track.gamma_multiply(alpha),
                     Skin::Glass => with_alpha(Color32::WHITE, 0.22 * alpha),
+                    Skin::Watermelon | Skin::Mandarin => Color32::TRANSPARENT,
                     _ => colors.line.gamma_multiply(alpha),
                 };
                 painter.circle(
@@ -509,33 +796,59 @@ impl App {
                     Stroke::new(1.0_f32, disc_edge),
                 );
                 match colors.skin {
-                    Skin::Machined => painter.circle_filled(
-                        c + egui::Vec2::angled(angle) * (r_in - 4.0),
-                        2.5,
-                        colors.accent.gamma_multiply(alpha),
-                    ),
-                    Skin::Bolted => painter.circle_stroke(
-                        c,
-                        r_in + 2.0,
-                        Stroke::new(1.5_f32, colors.dim.gamma_multiply(0.75 * alpha)),
-                    ),
-                    _ => painter.add(egui::Shape::line(
-                        arc_points(
+                    Skin::Machined => {
+                        painter.circle_filled(
+                            c + egui::Vec2::angled(angle) * (r_in - 4.0),
+                            2.5,
+                            colors.accent.gamma_multiply(alpha),
+                        );
+                    }
+                    Skin::Bolted => {
+                        painter.circle_stroke(
                             c,
-                            r_in - 6.0,
-                            angle - CENTER_ARC_HALF_SPAN..=angle + CENTER_ARC_HALF_SPAN,
-                        ),
-                        Stroke::new(1.5_f32, colors.accent.gamma_multiply(0.50 * alpha)),
-                    )),
-                };
+                            r_in + 2.0,
+                            Stroke::new(1.5_f32, colors.dim.gamma_multiply(0.75 * alpha)),
+                        );
+                    }
+                    Skin::Mandarin => {
+                        for i in 0..24 {
+                            let dir = egui::Vec2::angled(i as f32 * TAU / 24.0);
+                            skin_painter.line_segment(
+                                [c + dir * (r_in * 0.38), c + dir * (r_in - 3.0)],
+                                Stroke::new(0.6_f32, colors.line.gamma_multiply(0.65)),
+                            );
+                        }
+                    }
+                    Skin::Pads | Skin::Watermelon => {}
+                    _ => {
+                        painter.add(egui::Shape::line(
+                            arc_points(
+                                c,
+                                r_in - 6.0,
+                                angle - CENTER_ARC_HALF_SPAN..=angle + CENTER_ARC_HALF_SPAN,
+                            ),
+                            Stroke::new(1.5_f32, colors.accent.gamma_multiply(0.50 * alpha)),
+                        ));
+                    }
+                }
                 let title_color = colors.text.gamma_multiply(alpha);
                 let title_font = if colors.skin == Skin::Bolted {
                     FontId::monospace(20.0)
+                } else if name_pill {
+                    FontId::proportional(16.0)
                 } else {
                     FontId::proportional(20.0)
                 };
                 let title = elided(ui, &seg.label, title_font, title_color, r_in * 1.55, 1);
                 let title_pos = c - title.size() / 2.0 - vec2(0.0, 7.0);
+                if name_pill {
+                    paint_name_pill(
+                        &painter,
+                        Rect::from_min_size(title_pos, title.size()),
+                        colors,
+                        alpha,
+                    );
+                }
                 if colors.skin == Skin::Bolted {
                     painter.galley_with_override_text_color(
                         title_pos + vec2(1.0, 1.0),

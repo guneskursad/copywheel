@@ -1,6 +1,6 @@
 //! Drawing primitives for the wheel and its card.
 
-use super::theme::{Palette, Skin};
+use super::theme::Palette;
 use super::*;
 use egui::emath::GuiRounding;
 
@@ -52,11 +52,72 @@ impl Sector {
     }
 
     pub(super) fn fill(&self, painter: &egui::Painter, color: Color32) {
+        self.fill_with(painter, |_| color);
+    }
+
+    pub(super) fn rounded(
+        center: Pos2,
+        inner: f32,
+        outer: f32,
+        angles: std::ops::RangeInclusive<f32>,
+        gap: f32,
+    ) -> Self {
+        let inset = gap / 2.0;
+        let inner = inner + inset;
+        let outer = outer - inset;
+        let (start, end) = angles.into_inner();
+        let half_span = (end - start) / 2.0;
+        let half_width = inner * half_span.min(PI / 2.0).sin() - inset;
+        let corner = 10.0_f32.min((outer - inner) / 2.0).min(half_width);
+        let samples = ((end - start) * outer / ARC_SAMPLE_LENGTH).ceil() as usize;
+
+        // Each fillet center is tangent to an inset side and an inset circle.
+        let edge = |radius: f32, sign: f32| {
+            let center_radius = radius - sign * corner;
+            let turn = ((inset + corner) / center_radius).asin();
+            let tangent = start + turn;
+            let fillet_center = center + egui::Vec2::angled(tangent) * center_radius;
+            let circle_normal = if sign > 0.0 { tangent } else { tangent - PI };
+            let first = (0..=10).map(|i| {
+                let angle = egui::lerp(start - PI / 2.0..=circle_normal, i as f32 / 10.0);
+                fillet_center + egui::Vec2::angled(angle) * corner
+            });
+            let axis = egui::Vec2::angled(start + half_span);
+            let last = first.clone().rev().map(|point| {
+                let delta = point - center;
+                center + (2.0 * delta.dot(axis) * axis - delta)
+            });
+            let arc = (1..samples).map(|i| {
+                let angle = egui::lerp(tangent..=end - turn, i as f32 / samples as f32);
+                center + egui::Vec2::angled(angle) * radius
+            });
+            first.chain(arc).chain(last).collect()
+        };
+        Self {
+            outer: edge(outer, 1.0),
+            inner: edge(inner, -1.0),
+        }
+    }
+
+    pub(super) fn fill_vertical(&self, painter: &egui::Painter, top: Color32, bottom: Color32) {
+        let (min, max) = self
+            .outer
+            .iter()
+            .chain(&self.inner)
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(min, max), point| {
+                (min.min(point.y), max.max(point.y))
+            });
+        self.fill_with(painter, |point| {
+            mix(top, bottom, (point.y - min) / (max - min))
+        });
+    }
+
+    fn fill_with(&self, painter: &egui::Painter, color_at: impl Fn(Pos2) -> Color32) {
         // The annular sector is concave. Tessellate it as a strip of quads.
         let mut mesh = egui::Mesh::default();
         for (&outer, &inner) in self.outer.iter().zip(&self.inner) {
-            mesh.colored_vertex(outer, color);
-            mesh.colored_vertex(inner, color);
+            mesh.colored_vertex(outer, color_at(outer));
+            mesh.colored_vertex(inner, color_at(inner));
         }
         for i in (0..mesh.vertices.len() as u32 - 2).step_by(2) {
             mesh.add_triangle(i, i + 2, i + 1);
@@ -75,6 +136,33 @@ impl Sector {
 
     pub(super) fn stroke(&self, painter: &egui::Painter, stroke: Stroke) {
         painter.add(egui::Shape::closed_line(self.outline(), stroke));
+    }
+
+    pub(super) fn highlight(&self, painter: &egui::Painter, center: Pos2, color: Color32) {
+        let points = self.outer[3..self.outer.len() - 3]
+            .iter()
+            .map(|&point| point - (point - center).normalized())
+            .collect();
+        painter.add(egui::Shape::line(points, Stroke::new(1.0_f32, color)));
+    }
+
+    pub(super) fn soft_edge(
+        &self,
+        painter: &egui::Painter,
+        offset: egui::Vec2,
+        width: f32,
+        color: Color32,
+    ) {
+        let outline = self
+            .outline()
+            .into_iter()
+            .map(|point| point + offset)
+            .collect::<Vec<_>>();
+        let mut path = egui::epaint::tessellator::Path::default();
+        path.add_line_loop(&outline);
+        let mut mesh = egui::Mesh::default();
+        path.stroke_closed(width, &Stroke::new(width, color).into(), &mut mesh);
+        painter.add(egui::Shape::mesh(mesh));
     }
 
     pub(super) fn glow(&self, painter: &egui::Painter, accent: Color32, opacity: f32, neon: bool) {
@@ -153,7 +241,7 @@ pub(super) fn paint_corner_screws(
     colors: &Palette,
     alpha: f32,
 ) {
-    if matches!(colors.skin, Skin::Machined | Skin::Bolted) {
+    if colors.corner_screws {
         let mut painter = painter.clone();
         painter.multiply_opacity(alpha);
         let corners = card.shrink(9.5);
@@ -226,6 +314,30 @@ mod tests {
                 ] {
                     assert!((a.x - b.x).abs() < 0.001);
                     assert!((b.y - a.y - gap).abs() < 0.001);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rounded_pad_outline_stays_inside_its_sector() {
+        let center = pos2(71.0, 115.0);
+        let inner = 54.0;
+        let outer = 139.0;
+        for gap in [3.0, 5.0, 7.0] {
+            for count in 1..=PER_PAGE {
+                let step = TAU / count as f32;
+                let start = -PI / 2.0 - step / 2.0;
+                let pad = Sector::rounded(center, inner, outer, start..=start + step, gap);
+                let outline = pad.outline();
+                for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+                    for p in [a, a.lerp(b, 0.5)] {
+                        let delta = p - center;
+                        let radius = delta.length();
+                        let angle = (delta.angle() - start).rem_euclid(TAU);
+                        assert!(radius > inner && radius < outer, "radius {radius}");
+                        assert!(angle > 0.0 && angle < step, "angle {angle}, step {step}");
+                    }
                 }
             }
         }
