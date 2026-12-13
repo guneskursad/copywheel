@@ -26,7 +26,7 @@ pub(super) enum Skin {
 }
 
 impl Skin {
-    pub(super) fn has_name_pill(self) -> bool {
+    pub(super) fn has_rounded_sectors(self) -> bool {
         matches!(self, Self::Pads | Self::Watermelon | Self::Mandarin)
     }
 }
@@ -431,7 +431,7 @@ const PORCELAIN: Palette = {
         sector_fill: hex(0xFAFAFB),
         sector_line: TRANSPARENT,
         sector_track: hex(0xEEEFF2),
-        wheel_disc: hex(0xECEDF1),
+        wheel_disc: Color32::WHITE,
         sector_selected_text: on_accent,
         sector_selected_opacity: 1.0,
         list_bg: hex(0xF7F8FA),
