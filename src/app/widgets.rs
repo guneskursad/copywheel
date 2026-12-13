@@ -30,6 +30,15 @@ fn setup_fonts(ctx: &egui::Context) {
     let sans: &[(&str, &str)] = &[];
     #[cfg(not(any(target_os = "macos", windows)))]
     let monos: &[(&str, &str)] = &[];
+    #[cfg(target_os = "macos")]
+    let bold_faces: &[(&str, u32)] = &[
+        ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
+        ("/System/Library/Fonts/Helvetica.ttc", 1),
+    ];
+    #[cfg(windows)]
+    let bold_faces: &[(&str, u32)] = &[(r"C:\Windows\Fonts\segoeuib.ttf", 0)];
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let bold_faces: &[(&str, u32)] = &[];
 
     for (name, path) in sans {
         if let Ok(bytes) = std::fs::read(path) {
@@ -57,7 +66,22 @@ fn setup_fonts(ctx: &egui::Context) {
         }
     }
     fonts.families.insert(egui::FontFamily::Monospace, mono);
+    let mut bold_fonts = fonts.families[&egui::FontFamily::Proportional].clone();
+    for &(path, index) in bold_faces {
+        if let Ok(bytes) = std::fs::read(path) {
+            let mut face = egui::FontData::from_owned(bytes);
+            face.index = index;
+            fonts.font_data.insert("bold".into(), Arc::new(face));
+            bold_fonts.insert(0, "bold".into());
+            break;
+        }
+    }
+    fonts.families.insert(bold(0.0).family, bold_fonts);
     ctx.set_fonts(fonts);
+}
+
+pub(super) fn bold(size: f32) -> FontId {
+    FontId::new(size, egui::FontFamily::Name("bold".into()))
 }
 
 pub(super) fn setup_style(ctx: &egui::Context) {

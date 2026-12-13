@@ -61,6 +61,7 @@ impl Sector {
         outer: f32,
         angles: std::ops::RangeInclusive<f32>,
         gap: f32,
+        corner: f32,
     ) -> Self {
         let inset = gap / 2.0;
         let inner = inner + inset;
@@ -68,7 +69,7 @@ impl Sector {
         let (start, end) = angles.into_inner();
         let half_span = (end - start) / 2.0;
         let half_width = inner * half_span.min(PI / 2.0).sin() - inset;
-        let corner = 10.0_f32.min((outer - inner) / 2.0).min(half_width);
+        let corner = corner.min((outer - inner) / 2.0).min(half_width);
         let samples = ((end - start) * outer / ARC_SAMPLE_LENGTH).ceil() as usize;
 
         // Each fillet center is tangent to an inset side and an inset circle.
@@ -144,6 +145,26 @@ impl Sector {
             .map(|&point| point - (point - center).normalized())
             .collect();
         painter.add(egui::Shape::line(points, Stroke::new(1.0_f32, color)));
+    }
+
+    pub(super) fn highlight_top(&self, painter: &egui::Painter, opacity: f32) {
+        let outline = self.outline();
+        let count = outline.len();
+        let mut mesh = egui::Mesh::default();
+        for (i, &point) in outline.iter().enumerate() {
+            let prev = outline[(i + count - 1) % count];
+            let next = outline[(i + 1) % count];
+            let tangent = ((point - prev).normalized() + (next - point).normalized()).normalized();
+            let outward = vec2(tangent.y, -tangent.x);
+            let white = Color32::WHITE.gamma_multiply((-outward.y).max(0.0) * opacity);
+            mesh.colored_vertex(point - outward * 0.5, white);
+            mesh.colored_vertex(point - outward * 1.5, white);
+            let a = 2 * i as u32;
+            let b = 2 * ((i + 1) % count) as u32;
+            mesh.add_triangle(a, b, a + 1);
+            mesh.add_triangle(a + 1, b, b + 1);
+        }
+        painter.add(egui::Shape::mesh(mesh));
     }
 
     pub(super) fn soft_edge(
@@ -324,11 +345,11 @@ mod tests {
         let center = pos2(71.0, 115.0);
         let inner = 54.0;
         let outer = 139.0;
-        for gap in [3.0, 5.0, 7.0] {
+        for (gap, corner) in [(3.0, 10.0), (5.0, 10.0), (7.0, 10.0), (10.0, 20.0)] {
             for count in 1..=PER_PAGE {
                 let step = TAU / count as f32;
                 let start = -PI / 2.0 - step / 2.0;
-                let pad = Sector::rounded(center, inner, outer, start..=start + step, gap);
+                let pad = Sector::rounded(center, inner, outer, start..=start + step, gap, corner);
                 let outline = pad.outline();
                 for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
                     for p in [a, a.lerp(b, 0.5)] {

@@ -20,14 +20,19 @@ pub(super) enum Skin {
     Bolted,
     Neon,
     Glass,
+    Porcelain,
     Pads,
     Watermelon,
     Mandarin,
 }
 
 impl Skin {
+    pub(super) fn is_pads(self) -> bool {
+        matches!(self, Self::Porcelain | Self::Pads)
+    }
+
     pub(super) fn has_name_pill(self) -> bool {
-        matches!(self, Self::Pads | Self::Watermelon | Self::Mandarin)
+        self.is_pads() || matches!(self, Self::Watermelon | Self::Mandarin)
     }
 }
 
@@ -420,21 +425,21 @@ const PORCELAIN: Palette = {
     let line = hex(0xE2E4EA);
     let hover = hex(0xECEEF2);
     Palette {
-        skin: Skin::Pads,
+        skin: Skin::Porcelain,
         bg: hex(0xF3F4F7),
         bg2: Color32::WHITE,
         line,
-        text: hex(0x15161A),
+        text: hex(0x111214),
         dim: hex(0x6B6F7A),
         accent,
         accent_soft: soft_accent(accent, 30),
         on_accent,
         hover,
         keycap_bg: hover,
-        sector_fill: hex(0xFAFAFC),
+        sector_fill: hex(0xFAFAFB),
         sector_line: TRANSPARENT,
-        sector_track: hex(0xE7E9EF),
-        wheel_disc: Color32::WHITE,
+        sector_track: hex(0xEEEFF2),
+        wheel_disc: hex(0xECEDF1),
         sector_selected_text: on_accent,
         sector_selected_opacity: 1.0,
         list_bg: hex(0xF7F8FA),
