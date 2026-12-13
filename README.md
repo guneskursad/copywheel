@@ -60,22 +60,17 @@ dig @{{resolver:9.9.9.9}} {{domain:example.org}} A
 
 <img src="docs/images/snippet.png" width="100%" alt="Snippet prompt with fields for a DNS resolver and domain">
 
-### Light and dark
+### Themes
 
-Follow the system appearance or pick Light or Dark in Settings.
+Pick a theme in **Settings > General > Theme**. Porcelain is the default. System follows the macOS or Windows appearance with the Light and Dark themes.
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/theme-light.png" width="100%" alt="Clipboard history in light mode"></td>
-    <td width="50%"><img src="docs/images/panel.png" width="100%" alt="Clipboard history in dark mode"></td>
-  </tr>
-</table>
+<img src="docs/images/themes.png" width="100%" alt="The wheel in twelve themes: Porcelain, Light, Dark, Cloud, Lavender, Midnight, Machined, Bolted, Neon HUD, Frosted Glass, Watermelon and Mandarin">
 
 ### Settings
 
-Change shortcuts, auto-paste, start at login (on by default in **Settings > General**), and how CopyWheel keeps your history. You can also import or export a backup.
+Change the theme, shortcuts, auto-paste, start at login (on by default in **Settings > General**), and how CopyWheel keeps your history. You can also import or export a backup.
 
-<img src="docs/images/settings.png" width="100%" alt="Settings panel showing appearance, history, and keyboard shortcut options">
+<img src="docs/images/settings.png" width="100%" alt="Settings panel showing the theme menu, history, and keyboard shortcut options">
 
 ## Install
 
