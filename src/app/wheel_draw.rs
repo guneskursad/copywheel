@@ -162,34 +162,23 @@ fn machined_rim(
 }
 
 fn paint_pad_tray(painter: &egui::Painter, center: Pos2, radius: f32, colors: &Palette) {
-    let porcelain = colors.skin == Skin::Porcelain;
     let shadow = egui::epaint::Shadow {
         offset: [0, 4],
-        blur: if porcelain { 18 } else { 14 },
+        blur: 18,
         spread: 0,
-        color: if porcelain {
-            Color32::from_black_alpha(26)
-        } else {
-            colors.card_shadow
-        },
+        color: Color32::from_black_alpha(26),
     };
     painter.add(shadow.as_shape(
         Rect::from_center_size(center, vec2(radius * 2.0, radius * 2.0)),
         CornerRadius::same(radius.round() as u8),
     ));
-    if porcelain {
-        painter.circle(
-            center,
-            radius,
-            Color32::WHITE,
-            Stroke::new(1.0_f32, hex(0xE3E5EA)),
-        );
-    }
-    painter.circle_filled(
+    painter.circle(
         center,
-        if porcelain { radius - 4.0 } else { radius },
-        colors.sector_track,
+        radius,
+        Color32::WHITE,
+        Stroke::new(1.0_f32, hex(0xE3E5EA)),
     );
+    painter.circle_filled(center, radius - 4.0, colors.sector_track);
 }
 
 fn paint_porcelain_well(painter: &egui::Painter, center: Pos2, radius: f32, fill: Color32) {
@@ -284,20 +273,8 @@ fn paint_seeds(
     }
 }
 
-fn paint_pad_fill(painter: &egui::Painter, pad: &Sector, colors: &Palette, strength: f32) {
-    if let Some((top, bottom)) = colors.pad_gradient {
-        pad.fill_vertical(
-            painter,
-            mix(colors.sector_fill, top, strength),
-            mix(colors.sector_fill, bottom, strength),
-        );
-    } else {
-        pad.fill(painter, mix(colors.sector_fill, colors.accent, strength));
-    }
-}
-
 fn paint_name_pill(painter: &egui::Painter, label: Rect, colors: &Palette, alpha: f32, scale: f32) {
-    let porcelain = colors.skin == Skin::Porcelain;
+    let porcelain = colors.skin == Skin::Pads;
     let pill = if porcelain {
         Rect::from_center_size(label.center(), vec2(106.0, 40.0) * scale)
     } else {
@@ -333,7 +310,7 @@ fn pad_text_color(colors: &Palette, strength: f32, alpha: f32) -> (Color32, bool
     };
     (
         text.gamma_multiply(alpha),
-        selected && text == Color32::WHITE && colors.skin != Skin::Porcelain,
+        selected && text == Color32::WHITE && colors.skin != Skin::Pads,
     )
 }
 
@@ -488,22 +465,20 @@ impl App {
                 let outer = r_out - SECTOR_INSET;
                 let inner = r_in + TRACK_OUTSET;
                 let name_pill = colors.skin.has_name_pill();
-                let porcelain = colors.skin == Skin::Porcelain;
-                let uppercase_labels = colors.skin.is_pads();
+                let porcelain = colors.skin == Skin::Pads;
                 let gap = match colors.skin {
                     Skin::Machined => 0.0,
                     Skin::Bolted => 6.0,
                     Skin::Glass => 5.0,
                     Skin::Flat | Skin::Neon => SECTOR_GAP,
-                    Skin::Porcelain => 10.0,
-                    Skin::Pads => 7.0,
+                    Skin::Pads => 10.0,
                     Skin::Watermelon => 3.0,
                     Skin::Mandarin => 5.0,
                 };
                 let mut skin_painter = painter.clone();
                 skin_painter.multiply_opacity(alpha);
                 match colors.skin {
-                    Skin::Porcelain | Skin::Pads => paint_pad_tray(&skin_painter, c, r_out, colors),
+                    Skin::Pads => paint_pad_tray(&skin_painter, c, r_out, colors),
                     Skin::Watermelon | Skin::Mandarin => {
                         paint_fruit_rim(&skin_painter, c, r_out, colors);
                     }
@@ -560,7 +535,7 @@ impl App {
                     mid - step / 2.0..=mid + step / 2.0
                 };
                 let pad_inner = r_in + gap / 2.0 - if porcelain { 2.0 } else { 0.0 };
-                let pad_outer = if uppercase_labels {
+                let pad_outer = if porcelain {
                     frame_radius
                 } else {
                     r_out - FRUIT_PEEL_WIDTH - FRUIT_PITH_WIDTH + gap / 2.0
@@ -571,43 +546,27 @@ impl App {
                     let pads: Vec<_> = (0..n)
                         .map(|i| Sector::rounded(c, pad_inner, pad_outer, angles(i), gap, corner))
                         .collect();
-                    if uppercase_labels {
+                    if porcelain {
                         for (i, pad) in pads.iter().enumerate() {
-                            if porcelain {
-                                let shadow = mix(Color32::BLACK, colors.accent, strengths[i]);
-                                for (width, opacity) in [(8.0, 0.02), (5.0, 0.03), (2.5, 0.04)] {
-                                    pad.soft_edge(
-                                        &skin_painter,
-                                        vec2(0.0, 2.5),
-                                        width,
-                                        shadow.gamma_multiply(opacity),
-                                    );
-                                }
-                            } else if strengths[i] > 0.0 {
+                            let shadow = mix(Color32::BLACK, colors.accent, strengths[i]);
+                            for (width, opacity) in [(8.0, 0.02), (5.0, 0.03), (2.5, 0.04)] {
                                 pad.soft_edge(
                                     &skin_painter,
-                                    egui::Vec2::ZERO,
-                                    5.0,
-                                    colors.accent.gamma_multiply(0.25 * strengths[i]),
+                                    vec2(0.0, 2.5),
+                                    width,
+                                    shadow.gamma_multiply(opacity),
                                 );
                             }
                         }
                     }
                     for (i, pad) in pads.iter().enumerate() {
-                        paint_pad_fill(&skin_painter, pad, colors, strengths[i]);
+                        let fill = mix(colors.sector_fill, colors.accent, strengths[i]);
+                        pad.fill(&skin_painter, fill);
                         match colors.skin {
-                            Skin::Porcelain => {
-                                let fill = mix(colors.sector_fill, colors.accent, strengths[i]);
+                            Skin::Pads => {
                                 // Feather the pad silhouette in its own fill color.
                                 pad.stroke(&skin_painter, Stroke::new(0.75_f32, fill));
                                 pad.highlight_top(&skin_painter, 1.0 - strengths[i]);
-                            }
-                            Skin::Pads => {
-                                pad.highlight(
-                                    &skin_painter,
-                                    c,
-                                    Color32::WHITE.gamma_multiply(0.10),
-                                );
                             }
                             Skin::Watermelon => {
                                 let seed_radius = egui::lerp(
@@ -772,7 +731,7 @@ impl App {
 
                 let label_font = if colors.skin == Skin::Bolted {
                     FontId::monospace(13.0)
-                } else if uppercase_labels {
+                } else if porcelain {
                     bold(13.0)
                 } else if name_pill {
                     bold(15.0)
@@ -831,7 +790,7 @@ impl App {
                         )
                     };
                     let uppercase;
-                    let text = if uppercase_labels {
+                    let text = if porcelain {
                         uppercase = seg.label.to_uppercase();
                         &uppercase
                     } else {
@@ -920,7 +879,7 @@ impl App {
                             );
                         }
                     }
-                    Skin::Porcelain | Skin::Pads | Skin::Watermelon => {}
+                    Skin::Pads | Skin::Watermelon => {}
                     _ => {
                         painter.add(egui::Shape::line(
                             arc_points(
@@ -943,7 +902,7 @@ impl App {
                     FontId::proportional(20.0)
                 };
                 let uppercase;
-                let title_text = if uppercase_labels {
+                let title_text = if porcelain {
                     uppercase = seg.label.to_uppercase();
                     &uppercase
                 } else {

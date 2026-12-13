@@ -20,26 +20,20 @@ pub(super) enum Skin {
     Bolted,
     Neon,
     Glass,
-    Porcelain,
     Pads,
     Watermelon,
     Mandarin,
 }
 
 impl Skin {
-    pub(super) fn is_pads(self) -> bool {
-        matches!(self, Self::Porcelain | Self::Pads)
-    }
-
     pub(super) fn has_name_pill(self) -> bool {
-        self.is_pads() || matches!(self, Self::Watermelon | Self::Mandarin)
+        matches!(self, Self::Pads | Self::Watermelon | Self::Mandarin)
     }
 }
 
 pub(super) struct Palette {
     pub skin: Skin,
     pub corner_screws: bool,
-    pub pad_gradient: Option<(Color32, Color32)>,
     pub dark_mode: bool,
     pub bg: Color32,
     pub bg2: Color32,
@@ -84,7 +78,6 @@ pub(super) const fn hex(rgb: u32) -> Color32 {
 const LIGHT: Palette = Palette {
     skin: Skin::Flat,
     corner_screws: false,
-    pad_gradient: None,
     dark_mode: false,
     bg: hex(0xF5F6F8),
     bg2: Color32::WHITE,
@@ -126,7 +119,6 @@ const DARK_SHADOW: Color32 = Color32::from_black_alpha(90);
 const DARK: Palette = Palette {
     skin: Skin::Flat,
     corner_screws: false,
-    pad_gradient: None,
     dark_mode: true,
     bg: hex(0x1C1D21),
     bg2: hex(0x26272C),
@@ -425,7 +417,7 @@ const PORCELAIN: Palette = {
     let line = hex(0xE2E4EA);
     let hover = hex(0xECEEF2);
     Palette {
-        skin: Skin::Porcelain,
+        skin: Skin::Pads,
         bg: hex(0xF3F4F7),
         bg2: Color32::WHITE,
         line,
@@ -453,120 +445,6 @@ const PORCELAIN: Palette = {
         widget_hover: hover,
         widget_line: line,
         ..LIGHT
-    }
-};
-
-const AMBER: Palette = {
-    let accent = hex(0xFF8A1F);
-    let on_accent = hex(0x1F0F00);
-    let line = hex(0x3D3428);
-    let hover = hex(0x362E23);
-    Palette {
-        skin: Skin::Pads,
-        corner_screws: true,
-        bg: hex(0x1E1A15),
-        bg2: hex(0x28231C),
-        line,
-        text: hex(0xF0E2C8),
-        dim: hex(0xA8977A),
-        accent,
-        accent_soft: soft_accent(accent, 46),
-        on_accent,
-        hover,
-        keycap_bg: hover,
-        sector_fill: hex(0x2E2820),
-        sector_line: TRANSPARENT,
-        sector_track: hex(0x17140F),
-        wheel_disc: hex(0x16130F),
-        sector_selected_text: on_accent,
-        sector_selected_opacity: 1.0,
-        list_bg: hex(0x241F18),
-        list_line: line,
-        row_bg: hex(0x2C261E),
-        row_line: line,
-        row_hover: hover,
-        command_bg: hex(0x15120E),
-        command_text: hex(0xF5C26B),
-        wheel_action_hover: accent,
-        widget_hover: hover,
-        widget_line: line,
-        ..DARK
-    }
-};
-
-const FROST: Palette = {
-    let accent = hex(0x7FD4E8);
-    let on_accent = hex(0x0B2530);
-    let line = hex(0x4A5568);
-    let hover = hex(0x424D60);
-    Palette {
-        skin: Skin::Pads,
-        bg: hex(0x2B3340),
-        bg2: hex(0x333C4B),
-        line,
-        text: hex(0xECEFF4),
-        dim: hex(0xA9B4C6),
-        accent,
-        accent_soft: soft_accent(accent, 46),
-        on_accent,
-        hover,
-        keycap_bg: hover,
-        sector_fill: hex(0x3A4456),
-        sector_line: TRANSPARENT,
-        sector_track: hex(0x242C38),
-        wheel_disc: hex(0x232A35),
-        sector_selected_text: on_accent,
-        sector_selected_opacity: 1.0,
-        list_bg: hex(0x2F3745),
-        list_line: line,
-        row_bg: hex(0x384152),
-        row_line: line,
-        row_hover: hover,
-        command_bg: hex(0x202732),
-        command_text: hex(0x88C0D0),
-        wheel_action_hover: accent,
-        widget_hover: hover,
-        widget_line: line,
-        ..DARK
-    }
-};
-
-const VIOLET: Palette = {
-    let accent = hex(0xB565F2);
-    let on_accent = Color32::WHITE;
-    let line = hex(0x3A3350);
-    let hover = hex(0x342D45);
-    Palette {
-        skin: Skin::Pads,
-        corner_screws: true,
-        pad_gradient: Some((hex(0x9B5CF6), hex(0xF25CC0))),
-        bg: hex(0x1C1826),
-        bg2: hex(0x241F31),
-        line,
-        text: hex(0xF0ECFA),
-        dim: hex(0xA59CBD),
-        accent,
-        accent_soft: soft_accent(accent, 46),
-        on_accent,
-        hover,
-        keycap_bg: hover,
-        sector_fill: hex(0x2A2438),
-        sector_line: TRANSPARENT,
-        sector_track: hex(0x171320),
-        wheel_disc: hex(0x161320),
-        sector_selected_text: on_accent,
-        sector_selected_opacity: 1.0,
-        list_bg: hex(0x201B2C),
-        list_line: line,
-        row_bg: hex(0x2A2438),
-        row_line: line,
-        row_hover: hover,
-        command_bg: hex(0x120F1A),
-        command_text: hex(0x7EF29A),
-        wheel_action_hover: accent,
-        widget_hover: hover,
-        widget_line: line,
-        ..DARK
     }
 };
 
@@ -657,9 +535,6 @@ fn custom_palette(theme: Theme) -> Option<&'static Palette> {
         Theme::Lavender => &LAVENDER,
         Theme::Midnight => &MIDNIGHT,
         Theme::Porcelain => &PORCELAIN,
-        Theme::Amber => &AMBER,
-        Theme::Frost => &FROST,
-        Theme::Violet => &VIOLET,
         Theme::Watermelon => &WATERMELON,
         Theme::Mandarin => &MANDARIN,
     })

@@ -139,15 +139,12 @@ pub enum Theme {
     Cloud,
     Lavender,
     Midnight,
-    Amber,
-    Frost,
-    Violet,
     Watermelon,
     Mandarin,
 }
 
 impl Theme {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 13] = [
         Self::Porcelain,
         Self::System,
         Self::Light,
@@ -159,9 +156,6 @@ impl Theme {
         Self::Cloud,
         Self::Lavender,
         Self::Midnight,
-        Self::Amber,
-        Self::Frost,
-        Self::Violet,
         Self::Watermelon,
         Self::Mandarin,
     ];
@@ -179,9 +173,6 @@ impl Theme {
             Self::Cloud => "Cloud",
             Self::Lavender => "Lavender",
             Self::Midnight => "Midnight",
-            Self::Amber => "Amber",
-            Self::Frost => "Frost",
-            Self::Violet => "Violet",
             Self::Watermelon => "Watermelon",
             Self::Mandarin => "Mandarin",
         }
@@ -196,10 +187,7 @@ impl Theme {
         deserializer: D,
     ) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer)?;
-        Ok(value
-            .as_str()
-            .and_then(Self::from_name)
-            .unwrap_or(Self::System))
+        Ok(value.as_str().and_then(Self::from_name).unwrap_or_default())
     }
 }
 
@@ -1622,31 +1610,28 @@ mod tests {
 
     #[test]
     fn saved_theme_round_trips_and_unknown_theme_preserves_settings() {
-        for (name, theme) in [
-            ("system", Theme::System),
-            ("light", Theme::Light),
-            ("dark", Theme::Dark),
-            ("neon", Theme::Neon),
-            ("porcelain", Theme::Porcelain),
-            ("amber", Theme::Amber),
-            ("frost", Theme::Frost),
-            ("violet", Theme::Violet),
-            ("watermelon", Theme::Watermelon),
-            ("mandarin", Theme::Mandarin),
-            ("future", Theme::System),
+        for (name, theme, saved_name) in [
+            ("system", Theme::System, "system"),
+            ("light", Theme::Light, "light"),
+            ("dark", Theme::Dark, "dark"),
+            ("neon", Theme::Neon, "neon"),
+            ("porcelain", Theme::Porcelain, "porcelain"),
+            ("watermelon", Theme::Watermelon, "watermelon"),
+            ("mandarin", Theme::Mandarin, "mandarin"),
+            ("amber", Theme::Porcelain, "porcelain"),
+            ("frost", Theme::Porcelain, "porcelain"),
+            ("violet", Theme::Porcelain, "porcelain"),
+            ("future", Theme::Porcelain, "porcelain"),
         ] {
             let saved: Store = serde_json::from_value(serde_json::json!({
                 "settings": { "theme": name, "history_limit": 750, "auto_paste": false }
             }))
             .unwrap();
-            assert_eq!(saved.settings.theme, theme);
+            assert_eq!(saved.settings.theme, theme, "{name}");
             assert_eq!(saved.settings.history_limit, 750);
             assert!(!saved.settings.auto_paste);
             let round_trip = serde_json::to_value(&saved.settings).unwrap();
-            assert_eq!(
-                round_trip["theme"],
-                if name == "future" { "system" } else { name }
-            );
+            assert_eq!(round_trip["theme"], saved_name, "{name}");
         }
     }
 
@@ -1654,7 +1639,7 @@ mod tests {
     fn malformed_theme_preserves_settings() {
         let saved: Store =
             serde_json::from_str(r#"{"settings":{"theme":42,"history_limit":750}}"#).unwrap();
-        assert_eq!(saved.settings.theme, Theme::System);
+        assert_eq!(saved.settings.theme, Theme::Porcelain);
         assert_eq!(saved.settings.history_limit, 750);
     }
 

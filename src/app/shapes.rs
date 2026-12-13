@@ -51,10 +51,6 @@ impl Sector {
         Self { outer, inner }
     }
 
-    pub(super) fn fill(&self, painter: &egui::Painter, color: Color32) {
-        self.fill_with(painter, |_| color);
-    }
-
     pub(super) fn rounded(
         center: Pos2,
         inner: f32,
@@ -100,25 +96,12 @@ impl Sector {
         }
     }
 
-    pub(super) fn fill_vertical(&self, painter: &egui::Painter, top: Color32, bottom: Color32) {
-        let (min, max) = self
-            .outer
-            .iter()
-            .chain(&self.inner)
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(min, max), point| {
-                (min.min(point.y), max.max(point.y))
-            });
-        self.fill_with(painter, |point| {
-            mix(top, bottom, (point.y - min) / (max - min))
-        });
-    }
-
-    fn fill_with(&self, painter: &egui::Painter, color_at: impl Fn(Pos2) -> Color32) {
+    pub(super) fn fill(&self, painter: &egui::Painter, color: Color32) {
         // The annular sector is concave. Tessellate it as a strip of quads.
         let mut mesh = egui::Mesh::default();
         for (&outer, &inner) in self.outer.iter().zip(&self.inner) {
-            mesh.colored_vertex(outer, color_at(outer));
-            mesh.colored_vertex(inner, color_at(inner));
+            mesh.colored_vertex(outer, color);
+            mesh.colored_vertex(inner, color);
         }
         for i in (0..mesh.vertices.len() as u32 - 2).step_by(2) {
             mesh.add_triangle(i, i + 2, i + 1);
