@@ -552,11 +552,12 @@ pub(crate) fn replace_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> 
     tmp_name.push(format!(".tmp-{}-{id}", std::process::id()));
     let tmp = path.with_file_name(tmp_name);
     let mut file = create_private_file(&tmp)?;
-    let result = (|| {
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(bytes)
-    })();
+    #[cfg(unix)]
+    let result = file
+        .set_permissions(fs::Permissions::from_mode(0o600))
+        .and_then(|()| file.write_all(bytes));
+    #[cfg(not(unix))]
+    let result = file.write_all(bytes);
     drop(file);
     let result = result.and_then(|()| fs::rename(&tmp, path));
     if result.is_err() {
