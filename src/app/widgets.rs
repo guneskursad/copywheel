@@ -619,7 +619,7 @@ pub(super) fn segmented_control<T: Copy + PartialEq>(
 }
 
 fn load_panel_image(ctx: &egui::Context, file: &str, max: [u32; 2]) -> Option<TextureHandle> {
-    let img = image::open(store::image_path(file).ok()?).ok()?;
+    let img = image::load_from_memory(&store::read_image(file).ok()?).ok()?;
     let rgba = img.thumbnail(max[0], max[1]).to_rgba8();
     let (w, h) = rgba.dimensions();
     let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);

@@ -33,14 +33,17 @@ CopyWheel stores all user data locally:
 
 Files stored in the data directory:
 
-- `data.json` — Clipboard text history, favorites, groups, settings, and last-used snippet variable values, stored as plain-text JSON.
+- `data.json` — Clipboard text history, favorites, groups, settings, and last-used snippet variable values.
 - `images/` — Captured clipboard images.
+- `history.key` (Windows) — The history key protected by current-user DPAPI.
+
+On macOS and Windows, CopyWheel encrypts `data.json` and clipboard images with XChaCha20-Poly1305. The key lives in macOS Keychain or is protected by Windows DPAPI. Encryption protects copies of the data directory, including backups, and protects against access by other local users. Code running as the same user with access to the key can still read the data. macOS may ask for Keychain access again after a new ad-hoc build. Other platforms store history in plaintext. When the key store is unavailable, existing plaintext history remains writable and CopyWheel shows a notice.
 
 ### File permissions
 
 - On macOS, the data directory is created with permissions `0700` (owner access only), and `data.json`, files in `images/`, temporary files, and exported backups are written with permissions `0600` (owner read/write only).
 - On Windows, user data is stored in the current user's `%APPDATA%\CopyWheel\` profile directory.
-- If `data.json` fails to parse on startup, CopyWheel renames it to `data.json.corrupt-<timestamp>` rather than overwriting it.
+- If readable clipboard data fails to parse on startup, CopyWheel preserves it as `data.json.corrupt-<timestamp>`. If the key is unavailable or authentication fails, CopyWheel keeps encrypted history in place and disables saving.
 
 ### Clipboard filtering and exports
 

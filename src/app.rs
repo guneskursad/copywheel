@@ -317,7 +317,7 @@ impl App {
 
         let (tx, rx) = channel::<Msg>();
         let skip_concealed = Arc::new(AtomicBool::new(store.settings.skip_concealed));
-        if shot.is_none() {
+        if shot.is_none() && store.can_save() {
             watch::spawn(tx.clone(), ctx.clone(), skip_concealed.clone());
         }
 
@@ -743,7 +743,7 @@ impl App {
             let image = row
                 .content()
                 .image_file()
-                .and_then(|file| store::image_path(file).and_then(std::fs::read).ok());
+                .and_then(|file| store::read_image(file).ok());
             match source {
                 Src::Clip(id) => self.store.remove_clip(id),
                 Src::Fav(id) => self.store.remove_favorite(id),

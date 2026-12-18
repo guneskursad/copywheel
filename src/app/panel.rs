@@ -2156,7 +2156,7 @@ pub(super) fn copy_multiple_items(contents: &[&Content]) -> bool {
                 item.setString_forType(&NSString::from_str(text), string_type)
             }
             Content::Image { file, .. } => {
-                let Ok(data) = store::image_path(file).and_then(std::fs::read) else {
+                let Ok(data) = store::read_image(file) else {
                     return false;
                 };
                 item.setData_forType(&NSData::with_bytes(&data), png_type)

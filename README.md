@@ -148,6 +148,7 @@ The wheel reopens on the last used segment and page.
 - **Local storage only**. All clipboard history, favorites, and settings stay on your machine:
   - **macOS:** `~/Library/Application Support/CopyWheel/` (directory mode `0700`; `data.json`, `images/*`, temporary files, and exports use mode `0600`).
   - **Windows:** `%APPDATA%\CopyWheel\` in your user profile.
+- **Encryption at rest**. On macOS and Windows, CopyWheel encrypts clipboard history and images using a key protected by Keychain or Windows DPAPI. This protects copies of the data folder. Code running as your user with access to the key can still read the data.
 - **No network access**. CopyWheel makes no outbound network requests and collects no telemetry.
 - **Sensitive clipboard filtering**. Items marked by password managers or the OS as concealed, transient, or auto-generated are skipped by default and never written to disk.
 - **Plain-text exports**. Exported backup files are stored in plain text.

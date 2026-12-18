@@ -90,10 +90,10 @@ pub fn set_clipboard(content: &Content) -> bool {
     match content {
         Content::Text { text } => cb.set_text(text.clone()).is_ok(),
         Content::Image { file, .. } => {
-            let Ok(path) = store::image_path(file) else {
+            let Ok(bytes) = store::read_image(file) else {
                 return false;
             };
-            let Ok(img) = image::open(path) else {
+            let Ok(img) = image::load_from_memory(&bytes) else {
                 return false;
             };
             let rgba = img.to_rgba8();

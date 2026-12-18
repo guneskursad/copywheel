@@ -1,9 +1,10 @@
 //! Data model and persistence: clipboard history, favorite groups, favorites, settings.
 
+use crate::vault::{self, Key, Lookup};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -467,13 +468,16 @@ fn create_private_file(path: &Path) -> io::Result<File> {
 }
 
 pub fn image_path(file: &str) -> io::Result<PathBuf> {
+    image_path_in(&data_dir(), file)
+}
+
+fn image_path_in(dir: &Path, file: &str) -> io::Result<PathBuf> {
     let path = Path::new(file);
     if path.file_name().and_then(|name| name.to_str()) != Some(file) {
         return Err(ErrorKind::InvalidInput.into());
     }
-    let dir = data_dir();
     let images = dir.join("images");
-    for path in [&dir, &images] {
+    for path in [dir, &images] {
         match fs::symlink_metadata(path) {
             Ok(metadata) if !metadata.is_dir() => return Err(ErrorKind::NotADirectory.into()),
             Ok(_) => {}
@@ -490,9 +494,36 @@ pub fn image_path(file: &str) -> io::Result<PathBuf> {
     }
 }
 
+pub fn read_image(file: &str) -> io::Result<Vec<u8>> {
+    read_image_from(init_data_dir(true), file)
+}
+
+fn read_image_from(dir: &Path, file: &str) -> io::Result<Vec<u8>> {
+    let bytes = fs::read(image_path_in(dir, file)?)?;
+    if !vault::is_encrypted(&bytes) {
+        return Ok(bytes);
+    }
+    match vault::key(dir, || Ok(false)) {
+        Some(Lookup::Found(key)) => vault::decrypt(&key, &bytes),
+        Some(Lookup::Error(reason)) => Err(io::Error::other(reason)),
+        _ => Err(io::Error::new(
+            ErrorKind::NotFound,
+            "History key is missing",
+        )),
+    }
+}
+
 pub fn save_image(file: &str, bytes: &[u8]) -> io::Result<()> {
-    let path = image_path(file)?;
+    save_image_to(init_data_dir(false), file, bytes)
+}
+
+fn save_image_to(dir: &Path, file: &str, bytes: &[u8]) -> io::Result<()> {
+    let path = image_path_in(dir, file)?;
     create_private_dir(path.parent().ok_or(ErrorKind::InvalidInput)?)?;
+    let bytes = match vault::key(dir, || Ok(false)) {
+        Some(Lookup::Found(key)) => &vault::encrypt(&key, bytes)?,
+        _ => bytes,
+    };
     match create_private_file(&path) {
         Ok(mut output) => {
             #[cfg(unix)]
@@ -511,6 +542,65 @@ pub fn save_image(file: &str, bytes: &[u8]) -> io::Result<()> {
         }
         Err(error) => Err(error),
     }
+}
+
+pub(crate) fn replace_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    static SAVE_ID: AtomicU64 = AtomicU64::new(0);
+    let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
+    let id = SAVE_ID.fetch_add(1, Ordering::Relaxed);
+    let mut tmp_name = name.to_os_string();
+    tmp_name.push(format!(".tmp-{}-{id}", std::process::id()));
+    let tmp = path.with_file_name(tmp_name);
+    let mut file = create_private_file(&tmp)?;
+    let result = (|| {
+        #[cfg(unix)]
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(bytes)
+    })();
+    drop(file);
+    let result = result.and_then(|()| fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn image_files(dir: &Path) -> io::Result<impl Iterator<Item = io::Result<PathBuf>>> {
+    Ok(fs::read_dir(dir.join("images"))?.filter_map(|entry| {
+        match entry.and_then(|entry| Ok(entry.file_type()?.is_file().then(|| entry.path()))) {
+            Ok(path) => path.map(Ok),
+            Err(error) => Some(Err(error)),
+        }
+    }))
+}
+
+fn encrypted_file(path: &Path) -> io::Result<bool> {
+    let mut magic = [0; vault::MAGIC.len()];
+    match File::open(path)?.read_exact(&mut magic) {
+        Ok(()) => Ok(vault::is_encrypted(&magic)),
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn has_encrypted_image(dir: &Path) -> io::Result<bool> {
+    for path in image_files(dir)? {
+        if encrypted_file(&path?)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn migrate_images(dir: &Path, key: &Key) -> io::Result<()> {
+    for path in image_files(dir)? {
+        let path = path?;
+        if !encrypted_file(&path)? {
+            let bytes = fs::read(&path)?;
+            replace_private_file(&path, &vault::encrypt(key, &bytes)?)?;
+        }
+    }
+    Ok(())
 }
 
 fn preserve_corrupt_data(path: &Path, dir: &Path) -> io::Result<()> {
@@ -611,30 +701,66 @@ impl Store {
             );
         }
         let path = dir.join("data.json");
-        let mut s = match fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<Self>(&bytes) {
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(_) => {
+                return Self::unavailable("Clipboard data could not be read. Saving is disabled.");
+            }
+        };
+        let first_run = bytes.is_none();
+        let encrypted = bytes.as_deref().is_some_and(vault::is_encrypted);
+        let bytes = match bytes {
+            Some(bytes) if encrypted => {
+                let key = match vault::key(dir, || Ok(false)) {
+                    Some(Lookup::Found(key)) => key,
+                    Some(Lookup::Error(_)) => {
+                        return Self::unavailable(
+                            "Encrypted clipboard history could not be opened: the system key store is unavailable. Saving is disabled.",
+                        );
+                    }
+                    _ => {
+                        return Self::unavailable(
+                            "The clipboard history key is missing. Saving is disabled.",
+                        );
+                    }
+                };
+                match vault::decrypt(&key, &bytes) {
+                    Ok(bytes) => Some(bytes),
+                    Err(_) => {
+                        return Self::unavailable(
+                            "Encrypted clipboard history failed authentication. Saving is disabled.",
+                        );
+                    }
+                }
+            }
+            bytes => bytes,
+        };
+        let mut recovered = false;
+        let mut s = match bytes {
+            Some(bytes) => match serde_json::from_slice::<Self>(&bytes) {
                 Ok(store) => store,
                 Err(_) if read_only => {
                     return Self::unavailable(
                         "Clipboard data is corrupt. The original file was kept.",
                     );
                 }
-                Err(_) if preserve_corrupt_data(&path, dir).is_ok() => Self {
-                    load_notice: Some(
-                        "Clipboard data was corrupt. The original was saved and CopyWheel started empty.",
-                    ),
-                    ..Self::default()
-                },
+                Err(_) if preserve_corrupt_data(&path, dir).is_ok() => {
+                    recovered = true;
+                    Self {
+                        load_notice: Some(
+                            "Clipboard data was corrupt. The original was saved and CopyWheel started empty.",
+                        ),
+                        ..Self::default()
+                    }
+                }
                 Err(_) => {
                     return Self::unavailable(
                         "Clipboard data is corrupt and could not be moved. Saving is disabled.",
                     );
                 }
             },
-            Err(error) if error.kind() == ErrorKind::NotFound => Self::first_run(),
-            Err(_) => {
-                return Self::unavailable("Clipboard data could not be read. Saving is disabled.");
-            }
+            None => Self::first_run(),
         };
         if s.groups.is_empty() {
             let id = s.new_id();
@@ -666,6 +792,48 @@ impl Store {
             }
         }
         s.reindex();
+        if read_only {
+            s.save_blocked = true;
+            return s;
+        }
+
+        match vault::key(dir, || {
+            has_encrypted_image(dir).map(|found| !found && !encrypted)
+        }) {
+            Some(Lookup::Found(key)) => {
+                let save = if !encrypted && !recovered {
+                    s.write_history(dir, Some(&key))
+                } else {
+                    Ok(())
+                };
+                if save.and_then(|()| migrate_images(dir, &key)).is_err() {
+                    s.load_notice =
+                        Some("CopyWheel could not finish encrypting clipboard history.");
+                }
+            }
+            Some(Lookup::Missing) => {
+                return Self::unavailable(
+                    "The key for encrypted clipboard images is missing. Saving is disabled.",
+                );
+            }
+            Some(Lookup::Error(_)) => {
+                if first_run {
+                    match has_encrypted_image(dir) {
+                        Ok(false) => {}
+                        _ => {
+                            return Self::unavailable(
+                                "Encrypted clipboard images could not be checked. Saving is disabled.",
+                            );
+                        }
+                    }
+                }
+                if s.load_notice.is_none() {
+                    s.load_notice =
+                        Some("History is not encrypted: the system key store is unavailable.");
+                }
+            }
+            None => {}
+        }
         s
     }
 
@@ -677,6 +845,10 @@ impl Store {
         }
     }
 
+    pub fn can_save(&self) -> bool {
+        !self.save_blocked
+    }
+
     pub fn save(&self) {
         self.save_to(&data_dir());
     }
@@ -685,27 +857,20 @@ impl Store {
         if self.save_blocked || create_private_dir(dir).is_err() {
             return;
         }
-        let Ok(bytes) = serde_json::to_vec(self) else {
-            return;
+        let key = match vault::key(dir, || Ok(false)) {
+            Some(Lookup::Found(key)) => Some(key),
+            _ => None,
         };
-        static SAVE_ID: AtomicU64 = AtomicU64::new(0);
-        let id = SAVE_ID.fetch_add(1, Ordering::Relaxed);
-        let tmp = dir.join(format!("data.json.tmp-{}-{id}", std::process::id()));
-        let Ok(mut file) = create_private_file(&tmp) else {
-            return;
+        let _ = self.write_history(dir, key.as_ref());
+    }
+
+    fn write_history(&self, dir: &Path, key: Option<&Key>) -> io::Result<()> {
+        let bytes = serde_json::to_vec(self)?;
+        let bytes = match key {
+            Some(key) => vault::encrypt(key, &bytes)?,
+            None => bytes,
         };
-        #[cfg(unix)]
-        let result = file
-            .set_permissions(fs::Permissions::from_mode(0o600))
-            .and_then(|()| file.write_all(&bytes))
-            .and_then(|()| fs::rename(&tmp, dir.join("data.json")));
-        #[cfg(not(unix))]
-        let result = file
-            .write_all(&bytes)
-            .and_then(|()| fs::rename(&tmp, dir.join("data.json")));
-        if result.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
+        replace_private_file(&dir.join("data.json"), &bytes)
     }
 
     pub fn reindex(&mut self) {
@@ -960,7 +1125,7 @@ impl Store {
         let mut images = std::collections::BTreeMap::new();
         for f in &self.favorites {
             if let Some(file) = f.content.image_file()
-                && let Ok(bytes) = image_path(file).and_then(fs::read)
+                && let Ok(bytes) = read_image(file)
             {
                 images.insert(
                     file.to_string(),
@@ -1047,7 +1212,7 @@ impl Store {
                 let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data) else {
                     continue;
                 };
-                if save_image(file, &bytes).is_err() {
+                if self.save_blocked || save_image(file, &bytes).is_err() {
                     continue;
                 }
             }
@@ -1262,6 +1427,140 @@ mod tests {
         );
         assert!(serde_json::from_slice::<Store>(&fs::read(&data).unwrap()).is_ok());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn vault_test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("copywheel_{name}_{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(dir.join("images")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn legacy_history_migrates_and_images_still_read() {
+        let dir = vault_test_dir("encrypt");
+        let data = dir.join("data.json");
+        let image = dir.join("images/test.png");
+        let mut original = Store::first_run();
+        add(&mut original, "clipboard");
+        fs::write(&data, serde_json::to_vec(&original).unwrap()).unwrap();
+        fs::write(&image, b"legacy image").unwrap();
+        vault::TEST_KEY.replace(Some(Lookup::Missing));
+
+        let read_only = Store::load_from(&dir, true);
+        assert_eq!(read_only.history[0].content, original.history[0].content);
+        assert!(!vault::is_encrypted(&fs::read(&data).unwrap()));
+        assert_eq!(read_image_from(&dir, "test.png").unwrap(), b"legacy image");
+        read_only.save_to(&dir);
+        assert!(!vault::is_encrypted(&fs::read(&data).unwrap()));
+
+        let migrated = Store::load_from(&dir, false);
+        assert!(migrated.load_notice.is_none());
+        let encrypted_data = fs::read(&data).unwrap();
+        let encrypted_image = fs::read(&image).unwrap();
+        assert!(vault::is_encrypted(&encrypted_data));
+        assert!(vault::is_encrypted(&encrypted_image));
+        assert_eq!(migrated.history[0].content, original.history[0].content);
+
+        let remaining = dir.join("images/interrupted.png");
+        fs::write(&remaining, b"remaining image").unwrap();
+        let loaded = Store::load_from(&dir, true);
+        assert_eq!(
+            serde_json::to_value(&loaded).unwrap(),
+            serde_json::to_value(&migrated).unwrap()
+        );
+        assert_eq!(fs::read(&remaining).unwrap(), b"remaining image");
+
+        Store::load_from(&dir, false);
+        assert!(vault::is_encrypted(&fs::read(remaining).unwrap()));
+        assert_eq!(fs::read(&image).unwrap(), encrypted_image);
+        assert_eq!(fs::read(&data).unwrap(), encrypted_data);
+        assert_eq!(read_image_from(&dir, "test.png").unwrap(), b"legacy image");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn first_run_saves_encrypted_history_and_new_images() {
+        let dir = vault_test_dir("first_run_encryption");
+        let data = dir.join("data.json");
+        vault::TEST_KEY.replace(Some(Lookup::Missing));
+
+        let mut store = Store::load_from(&dir, false);
+        assert!(!store.favorites.is_empty());
+        assert!(vault::is_encrypted(&fs::read(&data).unwrap()));
+        add(&mut store, "new clipboard text");
+        store.save_to(&dir);
+        assert!(vault::is_encrypted(&fs::read(&data).unwrap()));
+        let saved = Store::load_from(&dir, true);
+        assert_eq!(saved.history[0].content, store.history[0].content);
+
+        save_image_to(&dir, "test.png", b"new image").unwrap();
+        assert!(vault::is_encrypted(
+            &fs::read(dir.join("images/test.png")).unwrap()
+        ));
+        assert_eq!(read_image_from(&dir, "test.png").unwrap(), b"new image");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unreadable_encrypted_history_is_preserved() {
+        let dir = vault_test_dir("key_unavailable");
+        let data = dir.join("data.json");
+        let bytes = vault::encrypt(&[1; 32].into(), b"{}").unwrap();
+        fs::write(&data, &bytes).unwrap();
+        for lookup in [
+            Lookup::Missing,
+            Lookup::Error("test key store unavailable".into()),
+            Lookup::Found([2; 32].into()),
+        ] {
+            vault::TEST_KEY.replace(Some(lookup));
+            let loaded = Store::load_from(&dir, false);
+            assert!(loaded.load_notice.is_some());
+            assert!(loaded.save_blocked);
+            loaded.save_to(&dir);
+            assert_eq!(fs::read(&data).unwrap(), bytes);
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn encrypted_image_prevents_key_creation_without_history() {
+        let dir = vault_test_dir("encrypted_image");
+        let image = dir.join("images/test.png");
+        let bytes = vault::encrypt(&[2; 32].into(), b"image").unwrap();
+        fs::write(&image, &bytes).unwrap();
+        vault::TEST_KEY.replace(Some(Lookup::Missing));
+
+        let loaded = Store::load_from(&dir, false);
+        assert!(loaded.save_blocked);
+        assert!(matches!(
+            vault::key(&dir, || Ok(false)),
+            Some(Lookup::Missing)
+        ));
+        assert!(!dir.join("data.json").exists());
+        assert_eq!(fs::read(&image).unwrap(), bytes);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn plaintext_history_stays_writable_when_key_store_fails() {
+        let dir = vault_test_dir("plaintext_fallback");
+        let data = dir.join("data.json");
+        fs::write(&data, b"{}").unwrap();
+        vault::TEST_KEY.replace(Some(Lookup::Error("test key store unavailable".into())));
+
+        let mut loaded = Store::load_from(&dir, false);
+        assert_eq!(
+            loaded.load_notice,
+            Some("History is not encrypted: the system key store is unavailable.")
+        );
+        assert!(loaded.can_save());
+        add(&mut loaded, "clipboard");
+        loaded.save_to(&dir);
+        let saved: Store = serde_json::from_slice(&fs::read(&data).unwrap()).unwrap();
+        assert_eq!(saved.history[0].content, loaded.history[0].content);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

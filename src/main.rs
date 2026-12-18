@@ -5,6 +5,7 @@ mod art;
 mod platform;
 mod snippet;
 mod store;
+mod vault;
 mod watch;
 
 use eframe::egui;
