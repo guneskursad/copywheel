@@ -14,7 +14,7 @@ base64 = "0.22"
 chacha20poly1305 = { version = "0.11.0", features = ["getrandom"] }
 dirs = "7.0.0"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
-global-hotkey = "0.10.0"
+global-hotkey = "0.11.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 raw-window-handle = "0.6"
 rfd = { version = "0.15", default-features = false }
